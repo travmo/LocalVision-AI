@@ -131,3 +131,10 @@ test("isolated memory spike does not trigger sustained pressure warning", async 
     await f.refresh();
     assert.equal(warnings(f),"");
 });
+
+test("dashboard does not initiate legacy upstream server update checks", () => {
+    assert.doesNotMatch(html, /\bcheckForUpdates\s*\(/);
+    assert.doesNotMatch(html, /setInterval\s*\(\s*checkForUpdates\b/);
+    assert.match(html, /id="server-version"[^>]*Docker updates are managed externally/);
+    assert.match(html, /getDownloadableModules\s*\(/);
+});
