@@ -1,0 +1,18 @@
+name: Performance telemetry tests
+on:
+  push:
+    branches: [feature/performance-telemetry]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  telemetry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and test telemetry
+        run: dotnet test tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj -c Release --filter FullyQualifiedName~PerformanceTelemetryTests
