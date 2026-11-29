@@ -59,6 +59,7 @@ namespace CodeProject.AI.Server.Controllers
         private const string CPAI_Forwarded_Header = "X-CPAI-Forwarded";
 
         private readonly CommandDispatcher _dispatcher;
+        private readonly PerformanceTelemetry _telemetry;
         private readonly BackendRouteMap _routeMap;
         private readonly ModuleCollection _installedModules;
         private readonly TriggersConfig _triggersConfig;
@@ -79,15 +80,18 @@ namespace CodeProject.AI.Server.Controllers
         /// <param name="commandRunner">The command runner</param>
         /// <param name="meshManager">The mesh manager</param>
         /// <param name="moduleProcessService">The module process service</param>
+        /// <param name="telemetry">The performance telemetry accumulator.</param>
         public ProxyController(CommandDispatcher dispatcher,
                                BackendRouteMap routeMap,
                                IOptions<ModuleCollection> ModuleCollectionOptions,
                                IOptions<TriggersConfig> triggersConfig,
                                TriggerTaskRunner commandRunner,
                                MeshManager meshManager,
-                               ModuleProcessServices moduleProcessService)
+                               ModuleProcessServices moduleProcessService,
+                               PerformanceTelemetry telemetry)
         {
             _dispatcher           = dispatcher;
+            _telemetry            = telemetry;
             _routeMap             = routeMap;
             _installedModules     = ModuleCollectionOptions.Value;
             _triggersConfig       = triggersConfig.Value;
@@ -460,6 +464,39 @@ namespace CodeProject.AI.Server.Controllers
                                                .ConfigureAwait(false);
 
             long analysisRoundTripMs = sw.ElapsedMilliseconds;
+
+            // Record only local vision inference. Never retain arbitrary URL segments,
+            // query values, image data, response messages or request identifiers.
+            if (pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase))
+            {
+                string key = routeInfo.QueueName + ":vision";
+                // Use a small allowlist of known models; unknown custom models are aggregated.
+                if (pathSuffix.StartsWith("vision/custom/", StringComparison.OrdinalIgnoreCase))
+                {
+                    string model = pathSuffix.Substring("vision/custom/".Length).TrimEnd('/');
+                    key = model.ToLowerInvariant() switch
+                    {
+                        "ipcam-general" => "IPcam-general",
+                        "ipcam-combined" => "IPcam-combined",
+                        "ipcam-dark" => "IPcam-dark",
+                        "delivery" => "delivery",
+                        _ => "custom-other"
+                    };
+                }
+                bool success = false;
+                if (response is string telemetryJson)
+                {
+                    try
+                    {
+                        using var document = JsonDocument.Parse(telemetryJson);
+                        success = document.RootElement.ValueKind == JsonValueKind.Object
+                            && document.RootElement.TryGetProperty("success", out var value)
+                            && value.ValueKind == JsonValueKind.True;
+                    }
+                    catch (JsonException) { }
+                }
+                _telemetry.Record(key, success, analysisRoundTripMs);
+            }
 
             // if the response is a string, it was returned from the backend analysis module.
             if (response is string responseString)
