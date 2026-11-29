@@ -22,6 +22,8 @@ namespace CodeProject.AI.Server.Backend
             services.Configure<QueueProcessingOptions>(configuration.GetSection(nameof(QueueProcessingOptions)));
 
             services.AddSingleton<PerformanceTelemetry>();
+            services.AddSingleton<ResourceTelemetry>();
+            services.AddHostedService<ResourceTelemetry>(provider => provider.GetRequiredService<ResourceTelemetry>());
             services.AddSingleton<QueueServices>();
             services.AddSingleton<CommandDispatcher>();
             services.AddSingleton<BackendRouteMap>();
