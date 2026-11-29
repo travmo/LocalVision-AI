@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -28,23 +29,31 @@ namespace CodeProject.AI.Server.Backend
 
         private readonly QueueProcessingOptions _settings;
         private readonly ILogger _logger;
+        private readonly PerformanceTelemetry? _telemetry;
+        private sealed class PendingResponse
+        {
+            public readonly long Started = Stopwatch.GetTimestamp();
+            public readonly TaskCompletionSource<string?> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         // Keeping track of the queues being used.  Will be created as needed.
         private readonly ConcurrentDictionary<string, Channel<BackendRequestBase>> _queues =
                             new ConcurrentDictionary<string, Channel<BackendRequestBase>>();
-        private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> _pendingResponses =
-                            new ConcurrentDictionary<string, TaskCompletionSource<string?>>();
+        private readonly ConcurrentDictionary<string, PendingResponse> _pendingResponses =
+                            new ConcurrentDictionary<string, PendingResponse>();
 
         /// <summary>
         /// Creates a new instance of the <see cref="QueueServices" /> object.
         /// </summary>
         /// <param name="options">The queue processing options.</param>
         /// <param name="logger">The logger</param>
+        /// <param name="telemetry">Optional performance statistics collector.</param>
         public QueueServices(IOptions<QueueProcessingOptions> options,
-                             ILogger<QueueServices> logger)
+                             ILogger<QueueServices> logger, PerformanceTelemetry? telemetry = null)
         {
             _settings = options.Value;
             _logger   = logger;
+            _telemetry = telemetry;
         }
 
         /// <summary>
@@ -79,12 +88,13 @@ namespace CodeProject.AI.Server.Backend
             Channel<BackendRequestBase> queue = GetOrCreateQueue(queueName);
 
             // The backend process will return a JSON string as a response.
-            var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = new PendingResponse();
+            var completion = pending.Completion;
 
             // Link a completion source to the request ID so that when this request is dequeued we
             // will be able to check that the corresponding task is not completed, but we will also
             // need to be careful to check that pending response actually exists.
-            if (!_pendingResponses.TryAdd(request.reqid, completion))
+            if (!_pendingResponses.TryAdd(request.reqid, pending))
             {
                 string msg = $"Unable to add pending response id {request.reqid} to queue '{queueName}'.";
                 return new ServerErrorResponse(msg);
@@ -152,7 +162,7 @@ namespace CodeProject.AI.Server.Backend
             }
             finally
             {
-                _pendingResponses.TryRemove(request.reqid, out completion);
+                _pendingResponses.TryRemove(request.reqid, out _);
             }
         }
 
@@ -173,10 +183,10 @@ namespace CodeProject.AI.Server.Backend
             // Gets the TaskCompletionSource associated with the command and sets the
             // TaskCompletionSource's result to the response returned from the analysis module,
             // thus completing the client's request.
-            if (!_pendingResponses.TryGetValue(req_id, out TaskCompletionSource<string?>? completion))
+            if (!_pendingResponses.TryGetValue(req_id, out PendingResponse? pending))
                 return false;
 
-            if (!completion.TrySetResult(responseString))
+            if (!pending.Completion.TrySetResult(responseString))
                 return false;
 
             // Diagnostics must never throw on a malformed module response.
@@ -232,7 +242,7 @@ namespace CodeProject.AI.Server.Backend
                 if (!queue.Reader.TryRead(out request))
                     return null;
 
-            } while (!ValidateRequest(request));
+            } while (!ValidateRequest(request, queueName));
 
             return request;
         }
@@ -280,17 +290,23 @@ namespace CodeProject.AI.Server.Backend
                     return null;
                 }
             }
-            while (request == null || !ValidateRequest(request));  
+            while (request == null || !ValidateRequest(request, queueName));  
 
             return request;
         }
 
-        private bool ValidateRequest(BackendRequestBase request)
+        private bool ValidateRequest(BackendRequestBase request, string queueName)
         {
-            var reqId = request.reqid;
-            return _pendingResponses.TryGetValue(reqId, out var completion)
-                && completion != null
-                && !completion.Task.IsCompleted;
+            if (!_pendingResponses.TryGetValue(request.reqid, out var pending)
+                || pending.Completion.Task.IsCompleted)
+                return false;
+
+            // This is server-side dispatch wait, including channel admission delay.
+            // It does not include any additional queue inside the inference module.
+            if (_telemetry is not null && !_doNotLogCommands.Contains(request.reqtype))
+                _telemetry.Record("queue:" + queueName.ToLowerInvariant(), true,
+                    (long)Stopwatch.GetElapsedTime(pending.Started).TotalMilliseconds);
+            return true;
         }
     }
 }
