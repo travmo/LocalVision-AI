@@ -465,39 +465,6 @@ namespace CodeProject.AI.Server.Controllers
 
             long analysisRoundTripMs = sw.ElapsedMilliseconds;
 
-            // Record only local vision inference. Never retain arbitrary URL segments,
-            // query values, image data, response messages or request identifiers.
-            if (pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase))
-            {
-                string key = routeInfo.QueueName + ":vision";
-                // Use a small allowlist of known models; unknown custom models are aggregated.
-                if (pathSuffix.StartsWith("vision/custom/", StringComparison.OrdinalIgnoreCase))
-                {
-                    string model = pathSuffix.Substring("vision/custom/".Length).TrimEnd('/');
-                    key = model.ToLowerInvariant() switch
-                    {
-                        "ipcam-general" => "IPcam-general",
-                        "ipcam-combined" => "IPcam-combined",
-                        "ipcam-dark" => "IPcam-dark",
-                        "delivery" => "delivery",
-                        _ => "custom-other"
-                    };
-                }
-                bool success = false;
-                if (response is string telemetryJson)
-                {
-                    try
-                    {
-                        using var document = JsonDocument.Parse(telemetryJson);
-                        success = document.RootElement.ValueKind == JsonValueKind.Object
-                            && document.RootElement.TryGetProperty("success", out var value)
-                            && value.ValueKind == JsonValueKind.True;
-                    }
-                    catch (JsonException) { }
-                }
-                _telemetry.Record(key, success, analysisRoundTripMs);
-            }
-
             // if the response is a string, it was returned from the backend analysis module.
             if (response is string responseString)
             {
@@ -507,6 +474,7 @@ namespace CodeProject.AI.Server.Controllers
                     responseObject = JsonSerializer.Deserialize<JsonObject>(responseString);
 
                 responseObject ??= new JsonObject();
+                RecordVisionTelemetry(pathSuffix, routeInfo.QueueName, analysisRoundTripMs, responseObject);
                 responseObject["analysisRoundTripMs"] = analysisRoundTripMs;
                 responseObject["processedBy"]         = "localhost";
 
@@ -545,9 +513,49 @@ namespace CodeProject.AI.Server.Controllers
             }
             else
             {
+                RecordVisionTelemetry(pathSuffix, routeInfo.QueueName, analysisRoundTripMs, null);
                 return response;
                 // return new ObjectResult(response);
             }
+        }
+
+        private void RecordVisionTelemetry(string pathSuffix, string queueName, long roundTripMs,
+                                           JsonObject? response)
+        {
+            // Keep the cardinality bounded and do not store raw request URLs or payloads.
+            if (!pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase)
+                || pathSuffix.Equals("vision/list-custom", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string key = queueName + ":vision";
+            if (pathSuffix.StartsWith("vision/custom/", StringComparison.OrdinalIgnoreCase))
+            {
+                string model = pathSuffix.Substring("vision/custom/".Length).TrimEnd('/');
+                key = model.ToLowerInvariant() switch
+                {
+                    "ipcam-general" => "IPcam-general",
+                    "ipcam-combined" => "IPcam-combined",
+                    "ipcam-dark" => "IPcam-dark",
+                    "delivery" => "delivery",
+                    _ => "custom-other"
+                };
+            }
+
+            bool success = response?["success"] is JsonValue successValue
+                && successValue.TryGetValue<bool>(out var succeeded) && succeeded;
+            _telemetry.Record(key, success, roundTripMs);
+            if (!success) return;
+
+            // The module already reports these durations. Missing or malformed values
+            // are not treated as zero measurements.
+            RecordModuleTiming(key + ":inference", response?["inferenceMs"]);
+            RecordModuleTiming(key + ":processing", response?["processMs"]);
+        }
+
+        private void RecordModuleTiming(string key, JsonNode? value)
+        {
+            if (value is JsonValue number && number.TryGetValue<long>(out var ms) && ms >= 0)
+                _telemetry.Record(key, true, ms);
         }
 
         /// <summary>
