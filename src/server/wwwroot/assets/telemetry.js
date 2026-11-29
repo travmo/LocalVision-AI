@@ -18,6 +18,65 @@
         return !document.hidden && byId("performance-panel").classList.contains("active");
     }
 
+    // Draw directly into SVG: no chart dependency, no extra network requests.
+    function chart(id, points, capturedUtc, minutes, timeField, lines, unit) {
+        const host = byId(id);
+        host.replaceChildren();
+        const end = Date.parse(capturedUtc);
+        const start = end - Number(minutes) * 60000;
+        const samples = points.map(point => ({ point, time: Date.parse(point[timeField]) }))
+            .filter(sample => Number.isFinite(sample.time) && sample.time >= start && sample.time <= end);
+        const values = samples.flatMap(({point}) => lines.map(line => line.value(point))).filter(Number.isFinite);
+        if (!values.length || !Number.isFinite(end)) {
+            host.textContent = "No samples available for this window.";
+            return;
+        }
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 760 200");
+        svg.setAttribute("width", "100%");
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", lines.map(line => line.label).join(" and ") + " over the selected time window");
+        const left = 68, right = 744, top = 12, bottom = 166;
+        const max = Math.max(1, ...values) * 1.05;
+        const x = time => left + (time - start) / (end - start) * (right - left);
+        const y = value => bottom - value / max * (bottom - top);
+        const add = (tag, attrs, text) => {
+            const el = document.createElementNS(ns, tag);
+            for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+            if (text !== undefined) el.textContent = text;
+            svg.append(el);
+            return el;
+        };
+        for (let i = 0; i <= 4; i++) {
+            const value = max * i / 4;
+            add("line", {x1:left, x2:right, y1:y(value), y2:y(value), stroke:"currentColor", opacity:0.14});
+            add("text", {x:left-8, y:y(value)+4, "text-anchor":"end", fill:"currentColor", "font-size":11}, number(value)+unit);
+        }
+        for (let i = 0; i <= 4; i++) {
+            const time = start + (end-start)*i/4;
+            add("text", {x:x(time), y:185, "text-anchor":i===0?"start":i===4?"end":"middle", fill:"currentColor", "font-size":11},
+                new Date(time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
+        }
+        for (const line of lines) {
+            let previous = null;
+            for (const sample of samples) {
+                const value = line.value(sample.point);
+                if (!Number.isFinite(value)) { previous = null; continue; }
+                const current = {x:x(sample.time), y:y(value), time:sample.time};
+                // Missing minutes are gaps, not zero activity or interpolated samples.
+                if (previous && current.time - previous.time <= 90000)
+                    add("line", {x1:previous.x,y1:previous.y,x2:current.x,y2:current.y,stroke:line.color,"stroke-width":1.5});
+                const dot = add("circle", {cx:current.x,cy:current.y,r:1.8,fill:line.color});
+                const tip = document.createElementNS(ns,"title");
+                tip.textContent = line.label + ": " + number(value) + unit + " · " + new Date(sample.time).toLocaleString();
+                dot.append(tip);
+                previous = current;
+            }
+        }
+        host.append(svg);
+    }
+
     function renderStatistics(data) {
         const tbody = byId("performance-series");
         tbody.replaceChildren();
@@ -72,6 +131,18 @@
             const key = byId("performance-model").value;
             const history = key ? await get("/history?series=" + encodeURIComponent(key) + "&minutes=" + minutes) : { points: [] };
             renderHistory(history.points || []);
+            chart("performance-latency-chart", history.points || [], history.capturedUtc, minutes, "minuteUtc", [
+                {label:"Mean", color:"#36a2eb", value:p=>p.meanMs},
+                {label:"Maximum", color:"#e5a33b", value:p=>p.maxMs}
+            ], " ms");
+            chart("performance-cpu-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
+                {label:"Cgroup CPU", color:"#36a2eb", value:p=>p.cgroupCpuPercent},
+                {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent}
+            ], "%");
+            chart("performance-memory-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
+                {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/1073741824:null},
+                {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/1073741824:null}
+            ], " GiB");
             status.textContent = "Updated " + new Date().toLocaleTimeString();
         } catch (error) {
             status.textContent = "Telemetry unavailable; displayed values may be stale.";
