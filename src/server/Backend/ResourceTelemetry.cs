@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CodeProject.AI.Server.Backend
 {
-    /// <summary>Samples the server process, not its child processes or entire container.</summary>
+    /// <summary>Samples server process resources and, when available, its Linux cgroup.</summary>
     public sealed class ResourceTelemetry : BackgroundService
     {
         private const int Capacity = 1440;
@@ -19,9 +19,12 @@ namespace CodeProject.AI.Server.Backend
         private int _next, _count;
         private long _peakWorkingSet;
         private double _peakCpu;
+        private long? _peakCgroupMemory;
+        private double? _peakCgroupCpu;
 
         private readonly record struct Sample(DateTime TimestampUtc, double CpuPercent,
-            long WorkingSetBytes, long ManagedHeapBytes);
+            long WorkingSetBytes, long ManagedHeapBytes, double? CgroupCpuPercent,
+            long? CgroupMemoryBytes, long? CgroupMemoryLimitBytes, double? CgroupCpuQuotaCores);
 
         /// <summary>Initializes the resource sampler.</summary>
         public ResourceTelemetry(ILogger<ResourceTelemetry> logger) => _logger = logger;
@@ -33,6 +36,8 @@ namespace CodeProject.AI.Server.Backend
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
             var previousCpu = process.TotalProcessorTime;
             long previousTimestamp = Stopwatch.GetTimestamp();
+            var previousCgroup = CgroupResourceReader.Read();
+            long previousCgroupTimestamp = Stopwatch.GetTimestamp();
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
                 try
@@ -44,8 +49,18 @@ namespace CodeProject.AI.Server.Backend
                     double cpuPercent = Math.Max(0, (cpu - previousCpu).TotalSeconds / seconds * 100);
                     previousCpu = cpu;
                     previousTimestamp = timestamp;
+                    var cgroup = CgroupResourceReader.Read();
+                    long cgroupTimestamp = Stopwatch.GetTimestamp();
+                    double? cgroupCpu = null;
+                    double cgroupSeconds = Stopwatch.GetElapsedTime(previousCgroupTimestamp, cgroupTimestamp).TotalSeconds;
+                    if (cgroup is { } current && previousCgroup is { } previous
+                        && current.CpuUsageMicroseconds >= previous.CpuUsageMicroseconds && cgroupSeconds > 0)
+                        cgroupCpu = (current.CpuUsageMicroseconds - previous.CpuUsageMicroseconds) / 1000000.0 / cgroupSeconds * 100;
+                    previousCgroup = cgroup;
+                    previousCgroupTimestamp = cgroupTimestamp;
                     var sample = new Sample(DateTime.UtcNow, cpuPercent,
-                        process.WorkingSet64, GC.GetTotalMemory(false));
+                        process.WorkingSet64, GC.GetTotalMemory(false), cgroupCpu,
+                        cgroup?.MemoryBytes, cgroup?.MemoryLimitBytes, cgroup?.CpuQuotaCores);
 
                     lock (_gate)
                     {
@@ -54,6 +69,10 @@ namespace CodeProject.AI.Server.Backend
                         _count = Math.Min(_count + 1, Capacity);
                         _peakWorkingSet = Math.Max(_peakWorkingSet, sample.WorkingSetBytes);
                         _peakCpu = Math.Max(_peakCpu, sample.CpuPercent);
+                        if (sample.CgroupMemoryBytes is long memory)
+                            _peakCgroupMemory = Math.Max(_peakCgroupMemory ?? 0, memory);
+                        if (sample.CgroupCpuPercent is double cpuUsage)
+                            _peakCgroupCpu = Math.Max(_peakCgroupCpu ?? 0, cpuUsage);
                     }
                 }
                 catch (Exception ex)
@@ -81,12 +100,17 @@ namespace CodeProject.AI.Server.Backend
                         timestampUtc = sample.TimestampUtc,
                         cpuPercent = sample.CpuPercent,
                         workingSetBytes = sample.WorkingSetBytes,
-                        managedHeapBytes = sample.ManagedHeapBytes
+                        managedHeapBytes = sample.ManagedHeapBytes,
+                        cgroupCpuPercent = sample.CgroupCpuPercent,
+                        cgroupMemoryBytes = sample.CgroupMemoryBytes,
+                        cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes,
+                        cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores
                     });
                 }
                 return new
                 {
                     scope = "server-process-only",
+                    cgroupScope = "current-linux-cgroup-when-available",
                     cpuBasis = "100-percent-per-logical-core",
                     capturedUtc = captured,
                     uptimeSeconds = Stopwatch.GetElapsedTime(_started).TotalSeconds,
@@ -94,6 +118,8 @@ namespace CodeProject.AI.Server.Backend
                     sampleIntervalSeconds = 60,
                     peakSampledWorkingSetBytes = _count == 0 ? (long?)null : _peakWorkingSet,
                     peakSampledCpuPercent = _count == 0 ? (double?)null : _peakCpu,
+                    peakSampledCgroupMemoryBytes = _peakCgroupMemory,
+                    peakSampledCgroupCpuPercent = _peakCgroupCpu,
                     points
                 };
             }
