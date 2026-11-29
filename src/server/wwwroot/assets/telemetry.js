@@ -6,6 +6,7 @@
     const memory = n => Number.isFinite(n) ? number(n / 1073741824) + " GiB" : "—";
     const percent = n => Number.isFinite(n) ? number(n) + "%" : "—";
     let busy = false;
+    let refreshPending = false;
 
     async function get(path) {
         const response = await fetch(apiServiceUrl + "/v1/server/telemetry" + path,
@@ -120,16 +121,24 @@
     }
 
     async function refresh() {
-        if (busy || !visible()) return;
+        if (!visible()) return;
+        if (busy) { refreshPending = true; return; }
         busy = true;
         const status = byId("performance-status");
         try {
             const minutes = byId("performance-window").value;
             const [summary, resources] = await Promise.all([get(""), get("/resources?minutes=" + minutes)]);
+            if (!visible()) return;
+            if (minutes !== byId("performance-window").value) { refreshPending = true; return; }
             renderStatistics(summary);
             renderResources(resources);
             const key = byId("performance-model").value;
             const history = key ? await get("/history?series=" + encodeURIComponent(key) + "&minutes=" + minutes) : { points: [] };
+            if (!visible()) return;
+            if (minutes !== byId("performance-window").value || key !== byId("performance-model").value) {
+                refreshPending = true;
+                return;
+            }
             renderHistory(history.points || []);
             chart("performance-latency-chart", history.points || [], history.capturedUtc, minutes, "minuteUtc", [
                 {label:"Mean", color:"#36a2eb", value:p=>p.meanMs},
@@ -148,6 +157,10 @@
             status.textContent = "Telemetry unavailable; displayed values may be stale.";
         } finally {
             busy = false;
+            if (refreshPending) {
+                refreshPending = false;
+                if (visible()) void refresh();
+            }
         }
     }
 
@@ -174,6 +187,6 @@
         byId("performance-model").addEventListener("change", refresh);
         byId("performance-window").addEventListener("change", refresh);
         document.addEventListener("visibilitychange", refresh);
-        setInterval(refresh, 60000);
+        setInterval(() => { if (!busy) void refresh(); }, 60000);
     });
 })();
