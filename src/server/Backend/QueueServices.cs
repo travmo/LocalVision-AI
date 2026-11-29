@@ -125,8 +125,12 @@ namespace CodeProject.AI.Server.Backend
                 catch (OperationCanceledException)
                 {
                     if (timeoutToken.IsCancellationRequested)
+                    {
+                        RecordQueueOutcome(queueName, request, pending, "admission-timeout");
                         return new ServerErrorResponse($"Request queue '{queueName}' is full (#reqid {request.reqid})");
+                    }
 
+                    RecordQueueOutcome(queueName, request, pending, "caller-cancelled");
                     return new ServerErrorResponse($"The request in '{queueName}' was canceled by caller (#reqid {request.reqid})");
                 }
 
@@ -148,8 +152,12 @@ namespace CodeProject.AI.Server.Backend
             catch (OperationCanceledException)
             {
                 if (timeoutToken.IsCancellationRequested)
+                {
+                    RecordQueueOutcome(queueName, request, pending, "response-timeout");
                     return new ServerErrorResponse($"The request timed out (#reqid {request.reqid})");
+                }
 
+                RecordQueueOutcome(queueName, request, pending, "caller-cancelled");
                 return new ServerErrorResponse($"The request was canceled by caller (#reqid {request.reqid})");
             }
             catch (JsonException)
@@ -164,6 +172,14 @@ namespace CodeProject.AI.Server.Backend
             {
                 _pendingResponses.TryRemove(request.reqid, out _);
             }
+        }
+
+        private void RecordQueueOutcome(string queueName, BackendRequestBase request,
+                                        PendingResponse pending, string outcome)
+        {
+            if (_telemetry is not null && !_doNotLogCommands.Contains(request.reqtype))
+                _telemetry.Record("queue:" + queueName.ToLowerInvariant() + ":" + outcome, false,
+                    (long)Stopwatch.GetElapsedTime(pending.Started).TotalMilliseconds);
         }
 
         private Channel<BackendRequestBase> GetOrCreateQueue(string queueName)
