@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace CodeProject.AI.Server.Backend
+{
+    /// <summary>Samples the server process, not its child processes or entire container.</summary>
+    public sealed class ResourceTelemetry : BackgroundService
+    {
+        private const int Capacity = 1440;
+        private readonly object _gate = new();
+        private readonly Sample[] _samples = new Sample[Capacity];
+        private readonly ILogger<ResourceTelemetry> _logger;
+        private readonly long _started = Stopwatch.GetTimestamp();
+        private int _next, _count;
+        private long _peakWorkingSet;
+        private double _peakCpu;
+
+        private readonly record struct Sample(DateTime TimestampUtc, double CpuPercent,
+            long WorkingSetBytes, long ManagedHeapBytes);
+
+        /// <summary>Initializes the resource sampler.</summary>
+        public ResourceTelemetry(ILogger<ResourceTelemetry> logger) => _logger = logger;
+
+        /// <summary>Collects one sample every minute independently of inference traffic.</summary>
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            using var process = Process.GetCurrentProcess();
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+            var previousCpu = process.TotalProcessorTime;
+            long previousTimestamp = Stopwatch.GetTimestamp();
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    process.Refresh();
+                    var cpu = process.TotalProcessorTime;
+                    long timestamp = Stopwatch.GetTimestamp();
+                    double seconds = Stopwatch.GetElapsedTime(previousTimestamp, timestamp).TotalSeconds;
+                    double cpuPercent = Math.Max(0, (cpu - previousCpu).TotalSeconds / seconds * 100);
+                    previousCpu = cpu;
+                    previousTimestamp = timestamp;
+                    var sample = new Sample(DateTime.UtcNow, cpuPercent,
+                        process.WorkingSet64, GC.GetTotalMemory(false));
+
+                    lock (_gate)
+                    {
+                        _samples[_next] = sample;
+                        _next = (_next + 1) % Capacity;
+                        _count = Math.Min(_count + 1, Capacity);
+                        _peakWorkingSet = Math.Max(_peakWorkingSet, sample.WorkingSetBytes);
+                        _peakCpu = Math.Max(_peakCpu, sample.CpuPercent);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Unable to collect server process resource sample");
+                }
+            }
+        }
+
+        /// <summary>Returns process resource history and sampled lifetime peaks.</summary>
+        public object Snapshot(int minutes)
+        {
+            minutes = Math.Clamp(minutes, 1, Capacity);
+            lock (_gate)
+            {
+                var captured = DateTime.UtcNow;
+                var cutoff = captured.AddMinutes(-minutes);
+                var points = new List<object>(Math.Min(minutes, _count));
+                for (int i = 0; i < _count; i++)
+                {
+                    var sample = _samples[(_next - _count + i + Capacity) % Capacity];
+                    if (sample.TimestampUtc < cutoff || sample.TimestampUtc > captured) continue;
+                    points.Add(new
+                    {
+                        timestampUtc = sample.TimestampUtc,
+                        cpuPercent = sample.CpuPercent,
+                        workingSetBytes = sample.WorkingSetBytes,
+                        managedHeapBytes = sample.ManagedHeapBytes
+                    });
+                }
+                return new
+                {
+                    scope = "server-process-only",
+                    cpuBasis = "100-percent-per-logical-core",
+                    capturedUtc = captured,
+                    uptimeSeconds = Stopwatch.GetElapsedTime(_started).TotalSeconds,
+                    windowMinutes = minutes,
+                    sampleIntervalSeconds = 60,
+                    peakSampledWorkingSetBytes = _count == 0 ? (long?)null : _peakWorkingSet,
+                    peakSampledCpuPercent = _count == 0 ? (double?)null : _peakCpu,
+                    points
+                };
+            }
+        }
+    }
+}
