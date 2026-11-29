@@ -120,6 +120,74 @@
                 + "h " + Math.floor(data.uptimeSeconds / 60 % 60) + "m" : "—";
     }
 
+    function renderIndicators(key, history, resources) {
+        const host = byId("performance-indicators");
+        host.replaceChildren();
+        const warnings = [];
+        const recent = (data, field, from, to) => {
+            const end = Date.parse(data.capturedUtc);
+            return (data.points || []).filter(p => {
+                const age = (end - Date.parse(p[field])) / 60000;
+                return age >= from && age < to;
+            });
+        };
+        const totals = points => points.reduce((a, p) => {
+            if (Number.isFinite(p.requests) && p.requests > 0 && Number.isFinite(p.meanMs)) {
+                a.count += p.requests;
+                a.latency += p.requests * p.meanMs;
+                a.failures += Number.isFinite(p.failures) ? p.failures : 0;
+            }
+            return a;
+        }, {count:0, latency:0, failures:0});
+        const now = totals(recent(history, "minuteUtc", 0, 10));
+        const before = totals(recent(history, "minuteUtc", 10, 40));
+        const failureSeries = /^queue:.*:(admission-timeout|response-timeout|caller-cancelled)$/.test(key);
+        const roundTrip = key && !key.startsWith("queue:") && !/:(inference|processing)$/.test(key) && key !== "(other)";
+        let evaluated = false;
+        if (roundTrip && now.count >= 20 && before.count >= 40) {
+            evaluated = true;
+            const current = now.latency / now.count, baseline = before.latency / before.count;
+            if (current >= baseline * 1.5 && current - baseline >= 50)
+                warnings.push("Selected series latency is " + ms(current) + " versus " + ms(baseline) + " in the preceding 30 minutes.");
+        }
+        if (roundTrip && now.count >= 20) {
+            evaluated = true;
+            if (now.failures >= 3 && now.failures / now.count >= 0.05)
+                warnings.push("Selected series failure rate is " + percent(100 * now.failures / now.count) + " over the last 10 minutes.");
+        }
+        if (failureSeries && now.count >= 3)
+            warnings.push(number(now.count) + " events in the selected timeout/cancellation series over the last 10 minutes.");
+        const recentResources = recent(resources, "timestampUtc", 0, 10);
+        const pressure = recentResources.filter(p => Number.isFinite(p.cgroupMemoryBytes)
+            && Number.isFinite(p.cgroupMemoryLimitBytes) && p.cgroupMemoryLimitBytes > 0);
+        if (pressure.length >= 5) {
+            evaluated = true;
+            if (pressure.slice(-5).every(p => p.cgroupMemoryBytes / p.cgroupMemoryLimitBytes >= 0.85))
+                warnings.push("Cgroup memory has been at or above 85% of its reported limit for five recent samples.");
+        }
+        const oldResources = recent(resources, "timestampUtc", 30, 60);
+        const avgMemory = points => {
+            const values = points.map(p => p.cgroupMemoryBytes).filter(Number.isFinite);
+            return values.length >= 5 ? values.reduce((a,b)=>a+b,0)/values.length : null;
+        };
+        const oldMem = avgMemory(oldResources), newMem = avgMemory(recentResources);
+        if (oldMem !== null && newMem !== null && oldMem > 0) {
+            evaluated = true;
+            if (newMem >= oldMem * 1.25 && newMem - oldMem >= 268435456)
+                warnings.push("Recent cgroup memory is " + memory(newMem) + " versus " + memory(oldMem) + " 30–60 minutes ago. This can reflect model loading or caching, not necessarily a leak.");
+        }
+        if (!warnings.length) {
+            host.textContent = evaluated ? "No configured warning thresholds exceeded in available samples." : "Collecting sufficient samples to evaluate trends.";
+            return;
+        }
+        for (const warning of warnings) {
+            const item = document.createElement("div");
+            item.className = "text-warning mb-1";
+            item.textContent = warning;
+            host.append(item);
+        }
+    }
+
     async function refresh() {
         if (!visible()) return;
         if (busy) { refreshPending = true; return; }
@@ -140,6 +208,7 @@
                 return;
             }
             renderHistory(history.points || []);
+            renderIndicators(key, history, resources);
             chart("performance-latency-chart", history.points || [], history.capturedUtc, minutes, "minuteUtc", [
                 {label:"Mean", color:"#36a2eb", value:p=>p.meanMs},
                 {label:"Maximum", color:"#e5a33b", value:p=>p.maxMs}
