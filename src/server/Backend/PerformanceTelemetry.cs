@@ -26,7 +26,7 @@ namespace CodeProject.AI.Server.Backend
             lock (_gate)
             {
                 Counters counters;
-                if (key.Length > 100 || key == "(other)")
+                if (key.Length > 100 || string.Equals(key, "(other)", StringComparison.OrdinalIgnoreCase))
                     counters = _overflow;
                 else if (_series.TryGetValue(key, out var existing))
                     counters = existing;
