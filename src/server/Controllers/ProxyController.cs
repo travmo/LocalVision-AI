@@ -524,7 +524,8 @@ namespace CodeProject.AI.Server.Controllers
         {
             // Keep the cardinality bounded and do not store raw request URLs or payloads.
             if (!pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase)
-                || pathSuffix.Equals("vision/list-custom", StringComparison.OrdinalIgnoreCase))
+                || pathSuffix.TrimEnd('/').Equals("vision/list-custom", StringComparison.OrdinalIgnoreCase)
+                || pathSuffix.TrimEnd('/').Equals("vision/custom/list", StringComparison.OrdinalIgnoreCase))
                 return;
 
             string key = queueName + ":vision";
