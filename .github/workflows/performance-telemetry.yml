@@ -15,4 +15,4 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Build and test telemetry
-        run: dotnet test tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj -c Release --filter FullyQualifiedName~PerformanceTelemetryTests
+        run: dotnet test tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj -c Release --filter 'FullyQualifiedName~PerformanceTelemetryTests|FullyQualifiedName~ResourceTelemetryTests'
