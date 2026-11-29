@@ -25,7 +25,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=2"></script>
+    <script defer src="assets/telemetry.js?v=3"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -308,6 +308,11 @@
                                 </div></div>
                             </div>
                             <p class="small text-muted">CPU uses 100% per logical core. Cgroup memory includes cached memory and may differ from Docker's displayed usage. Unavailable values are shown as a dash.</p>
+                            <div class="border rounded p-3 mb-4">
+                                <h6>Recent performance indicators</h6>
+                                <p class="small text-muted mb-2">Latency and failures are evaluated for the selected series. Memory indicators use available cgroup samples. These are advisory thresholds, not a diagnosis or an automatic restart trigger.</p>
+                                <div id="performance-indicators" class="small" aria-live="polite">Collecting sufficient samples to evaluate trends.</div>
+                            </div>
                             <h5>Lifetime statistics</h5>
                             <div class="table-responsive">
                                 <table class="table table-sm align-middle">
