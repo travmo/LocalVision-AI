@@ -8,7 +8,7 @@ const webroot = path.resolve(__dirname, "../../src/server/wwwroot");
 const script = fs.readFileSync(path.join(webroot, "assets/telemetry.js"), "utf8");
 const html = fs.readFileSync(path.join(webroot, "index.html"), "utf8");
 
-function fixture() {
+function fixture(options = {}) {
     const elements = new Map();
     const calls = [];
     const capturedUtc = "2026-11-28T20:00:00Z";
@@ -39,9 +39,9 @@ function fixture() {
         setInterval:fn=>{poll=fn;},
         fetch:async url=>{
             calls.push(url);
-            const data = url.includes("/history?") ? {capturedUtc, points:[point]} :
-                url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:[resource]} :
-                {series:{"IPcam-general":{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
+            const data = url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
+                url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:options.resources || [resource]} :
+                {series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
             return {ok:!fail, status:503, json:async()=>data};
         }
     });
@@ -83,4 +83,51 @@ test("HTTP errors are presented as stale rather than valid live data", async () 
     f.setFail(true);
     await f.refresh();
     assert.match(f.byId("performance-status").textContent, /unavailable.*stale/);
+});
+
+const stamp = minutes => new Date(Date.parse("2026-11-28T20:00:00Z") - minutes * 60000).toISOString();
+const latency = (age, requests, meanMs, failures=0) => ({minuteUtc:stamp(age), requests, meanMs, maxMs:meanMs, failures});
+const ram = (age, gib, limit=8) => ({timestampUtc:stamp(age), cgroupMemoryBytes:gib*1073741824, cgroupMemoryLimitBytes:limit*1073741824});
+const warnings = f => f.byId("performance-indicators").children.map(el=>el.textContent).join("\n");
+
+test("insufficient data does not trigger a health claim or warning", async () => {
+    const f = fixture();
+    await f.refresh();
+    assert.equal(warnings(f), "");
+    assert.match(f.byId("performance-indicators").textContent, /Collecting sufficient samples/);
+});
+
+test("weighted recent latency and failure rate trigger distinct warnings", async () => {
+    const f = fixture({history:[latency(30,40,100),latency(8,10,100),latency(1,30,300,4)]});
+    await f.refresh();
+    assert.match(warnings(f), /250 ms versus 100 ms/);
+    assert.match(warnings(f), /failure rate is 10%/);
+});
+
+test("small latency changes and sparse failures remain below threshold", async () => {
+    const f = fixture({history:[latency(30,40,40),latency(1,40,65,2)]});
+    await f.refresh();
+    assert.equal(warnings(f),"");
+    assert.match(f.byId("performance-indicators").textContent,/No configured warning thresholds exceeded/);
+});
+
+test("queue timeout events warn without treating event-only series as failure rates", async () => {
+    const f = fixture({key:"queue:test:response-timeout",history:[latency(1,3,1000,3)]});
+    await f.refresh();
+    assert.match(warnings(f),/3 events/);
+    assert.doesNotMatch(warnings(f),/failure rate/);
+});
+
+test("sustained memory pressure and growth produce advisory warnings", async () => {
+    const f = fixture({resources:[...Array.from({length:5},(_,i)=>ram(55-i,4)),
+        ...Array.from({length:5},(_,i)=>ram(5-i,7))]});
+    await f.refresh();
+    assert.match(warnings(f),/85%/);
+    assert.match(warnings(f),/not necessarily a leak/);
+});
+
+test("isolated memory spike does not trigger sustained pressure warning", async () => {
+    const f = fixture({resources:[ram(5,2),ram(4,2),ram(3,2),ram(2,2),ram(1,7)]});
+    await f.refresh();
+    assert.equal(warnings(f),"");
 });
