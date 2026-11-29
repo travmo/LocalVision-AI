@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -75,6 +76,75 @@ namespace QueueServiceTests
             var stats = Series(telemetry).GetProperty("general");
             Assert.Equal(22500.0, stats.GetProperty("meanMs").GetDouble());
             Assert.Equal(45000L, stats.GetProperty("p99UpperBoundMs").GetInt64());
+        }
+
+        private sealed class TestClock : TimeProvider
+        {
+            private DateTimeOffset _now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+            public override DateTimeOffset GetUtcNow() => _now;
+            public void Advance(int minutes) => _now = _now.AddMinutes(minutes);
+        }
+
+        private static JsonElement HistoryPoints(PerformanceTelemetry telemetry, string key, int minutes)
+            => JsonSerializer.SerializeToElement(telemetry.History(key, minutes)).GetProperty("points");
+
+        [Fact]
+        public void HistoryAggregatesByMinuteAndKeepsSeriesSeparate()
+        {
+            var clock = new TestClock();
+            var telemetry = new PerformanceTelemetry(clock);
+            telemetry.Record("general", true, 100);
+            telemetry.Record("GENERAL", false, 300);
+            telemetry.Record("combined", true, 500);
+            clock.Advance(2);
+            telemetry.Record("general", true, 200);
+
+            var points = HistoryPoints(telemetry, "general", 3);
+            Assert.Equal(2, points.GetArrayLength());
+            Assert.Equal(new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc),
+                points[0].GetProperty("minuteUtc").GetDateTime());
+            Assert.Equal(2L, points[0].GetProperty("requests").GetInt64());
+            Assert.Equal(1L, points[0].GetProperty("successes").GetInt64());
+            Assert.Equal(1L, points[0].GetProperty("failures").GetInt64());
+            Assert.Equal(200.0, points[0].GetProperty("meanMs").GetDouble());
+            Assert.Equal(300L, points[0].GetProperty("maxMs").GetInt64());
+            Assert.Equal(1L, points[1].GetProperty("requests").GetInt64());
+            Assert.Equal(500.0, HistoryPoints(telemetry, "combined", 3)[0].GetProperty("meanMs").GetDouble());
+            Assert.Equal(1, HistoryPoints(telemetry, "general", 2).GetArrayLength());
+            Assert.Equal(0, HistoryPoints(telemetry, "missing", 60).GetArrayLength());
+        }
+
+        [Fact]
+        public void HistoryExpiresAfter24HoursWithoutResettingLifetimeCounts()
+        {
+            var clock = new TestClock();
+            var telemetry = new PerformanceTelemetry(clock);
+            telemetry.Record("general", true, 100);
+            clock.Advance(1439);
+            Assert.Equal(1, HistoryPoints(telemetry, "general", 1440).GetArrayLength());
+            clock.Advance(1);
+            Assert.Equal(0, HistoryPoints(telemetry, "general", 1440).GetArrayLength());
+            telemetry.Record("general", false, 250);
+            var points = HistoryPoints(telemetry, "general", 1440);
+            Assert.Equal(1, points.GetArrayLength());
+            Assert.Equal(1L, points[0].GetProperty("requests").GetInt64());
+            Assert.Equal(250.0, points[0].GetProperty("meanMs").GetDouble());
+            Assert.Equal(2L, Series(telemetry).GetProperty("general").GetProperty("requests").GetInt64());
+        }
+
+        [Fact]
+        public void HistoryClampsWindowAndDoesNotExposeMutableState()
+        {
+            var clock = new TestClock();
+            var telemetry = new PerformanceTelemetry(clock);
+            telemetry.Record("general", true, 10);
+            var old = telemetry.History("general", 100000);
+            telemetry.Record("general", true, 20);
+            var snapshot = JsonSerializer.SerializeToElement(old);
+            Assert.Equal(1440, snapshot.GetProperty("windowMinutes").GetInt32());
+            Assert.Equal(1L, snapshot.GetProperty("points")[0].GetProperty("requests").GetInt64());
+            Assert.Equal(1, JsonSerializer.SerializeToElement(telemetry.History("general", 0))
+                .GetProperty("windowMinutes").GetInt32());
         }
     }
 }
