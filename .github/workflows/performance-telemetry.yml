@@ -28,3 +28,52 @@ jobs:
         run: |
           node --check src/server/wwwroot/assets/telemetry.js
           node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
+
+  candidate:
+    needs: telemetry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build isolated candidate
+        run: docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t cpai-telemetry:candidate .
+      - name: Start constrained test container
+        run: |
+          docker run -d --name cpai-telemetry-test --cpus=4 --memory=8g --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp -p 127.0.0.1:32169:32168 cpai-telemetry:candidate
+      - name: Smoke test dashboard and telemetry APIs
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:32169
+          for i in $(seq 1 60); do
+            if curl -fsS "$base/v1/server/telemetry" > /tmp/cpai-summary.json; then break; fi
+            sleep 2
+          done
+          curl -fsS "$base/" | grep -q 'performance-panel'
+          curl -fsS "$base/assets/telemetry.js" > /tmp/cpai-telemetry.js
+          node --check /tmp/cpai-telemetry.js
+          curl -fsS "$base/v1/server/telemetry/history?series=IPcam-general&minutes=60" > /tmp/cpai-history.json
+          python3 -c 'import json; s=json.load(open("/tmp/cpai-summary.json")); h=json.load(open("/tmp/cpai-history.json")); assert isinstance(s["series"],dict); assert h["windowMinutes"]==60 and isinstance(h["points"],list)'
+          for i in $(seq 1 50); do
+            curl -fsS "$base/v1/server/telemetry/resources?minutes=60" > /tmp/cpai-resources.json
+            if python3 -c 'import json; r=json.load(open("/tmp/cpai-resources.json")); p=r["points"]; assert p and p[-1]["workingSetBytes"]>0 and p[-1]["cpuPercent"]>=0 and p[-1]["cgroupMemoryBytes"]>0 and p[-1]["cgroupCpuPercent"]>=0 and p[-1]["cgroupMemoryLimitBytes"]==8589934592 and p[-1]["cgroupCpuQuotaCores"]==4'; then break; fi
+            if [ "$i" = 50 ]; then exit 1; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' cpai-telemetry-test)" = "true false 0"
+      - name: Container diagnostics
+        if: always()
+        run: docker logs --tail 200 cpai-telemetry-test || true
+      - name: Publish commit-specific candidate only
+        if: github.ref == 'refs/heads/feature/performance-telemetry'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          TAG="telemetry-sha-${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag cpai-telemetry:candidate "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
