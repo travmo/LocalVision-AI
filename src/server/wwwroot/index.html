@@ -25,7 +25,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=1"></script>
+    <script defer src="assets/telemetry.js?v=2"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -328,6 +328,24 @@
                                     <option value="1440">24 hours</option>
                                 </select>
                             </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-12"><div class="border rounded p-3">
+                                    <h6>Latency history</h6>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Mean &nbsp; <span style="color:#e5a33b">●</span> Maximum</div>
+                                    <div id="performance-latency-chart" class="small">Waiting for samples</div>
+                                </div></div>
+                                <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
+                                    <h6>CPU history</h6>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Cgroup &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div id="performance-cpu-chart" class="small">Waiting for samples</div>
+                                </div></div>
+                                <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
+                                    <h6>Memory history</h6>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Cgroup &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div id="performance-memory-chart" class="small">Waiting for samples</div>
+                                </div></div>
+                            </div>
+                            <p class="small text-muted">Hover over a sample to see its value and time. Gaps indicate missing measurements.</p>
                             <p class="small text-muted">Latest 12 populated minute intervals in the selected window. History is retained in memory and resets on restart.</p>
                             <div class="table-responsive">
                                 <table class="table table-sm align-middle">
