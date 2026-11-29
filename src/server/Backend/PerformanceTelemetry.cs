@@ -10,13 +10,31 @@ namespace CodeProject.AI.Server.Backend
         private readonly object _gate = new();
         private readonly Dictionary<string, Counters> _series = new(StringComparer.OrdinalIgnoreCase);
         private readonly Counters _overflow = new();
-        private readonly DateTime _startedUtc = DateTime.UtcNow;
+        private readonly DateTime _startedUtc;
         private const int MaxSeries = 64;
+        private const int HistoryMinutes = 24 * 60;
+        private readonly TimeProvider _clock;
+
+        /// <summary>Creates the collector using the system clock.</summary>
+        public PerformanceTelemetry() : this(TimeProvider.System) { }
+
+        /// <summary>Creates the collector with an injectable clock for deterministic testing.</summary>
+        public PerformanceTelemetry(TimeProvider clock)
+        {
+            _clock = clock;
+            _startedUtc = clock.GetUtcNow().UtcDateTime;
+        }
 
         private sealed class Counters
         {
             public long Count, Success, TotalMs, MaxMs;
             public readonly long[] Buckets = new long[Bounds.Length + 1];
+            public readonly MinuteBucket[] History = new MinuteBucket[HistoryMinutes];
+        }
+
+        private struct MinuteBucket
+        {
+            public long Minute, Count, Success, TotalMs, MaxMs;
         }
 
         /// <summary>Records one completed operation; no request data is retained.</summary>
@@ -42,6 +60,16 @@ namespace CodeProject.AI.Server.Backend
                 int bucket = 0;
                 while (bucket < Bounds.Length && elapsedMs > Bounds[bucket]) bucket++;
                 counters.Buckets[bucket]++;
+
+                long minute = _clock.GetUtcNow().ToUnixTimeSeconds() / 60;
+                int index = (int)((minute % HistoryMinutes + HistoryMinutes) % HistoryMinutes);
+                ref MinuteBucket sample = ref counters.History[index];
+                if (sample.Minute != minute)
+                    sample = new MinuteBucket { Minute = minute };
+                sample.Count++;
+                if (success) sample.Success++;
+                sample.TotalMs += elapsedMs;
+                sample.MaxMs = Math.Max(sample.MaxMs, elapsedMs);
             }
         }
 
@@ -70,6 +98,48 @@ namespace CodeProject.AI.Server.Backend
             maxMs = c.Count == 0 ? (long?)null : c.MaxMs
         };
 
+        private static object DescribeHistory(Counters counters, long now, int minutes)
+        {
+            var points = new List<object>(minutes);
+            for (long minute = now - minutes + 1; minute <= now; minute++)
+            {
+                int index = (int)((minute % HistoryMinutes + HistoryMinutes) % HistoryMinutes);
+                var sample = counters.History[index];
+                if (sample.Minute != minute || sample.Count == 0) continue;
+                points.Add(new
+                {
+                    minuteUtc = DateTimeOffset.FromUnixTimeSeconds(minute * 60).UtcDateTime,
+                    requests = sample.Count,
+                    successes = sample.Success,
+                    failures = sample.Count - sample.Success,
+                    meanMs = (double)sample.TotalMs / sample.Count,
+                    maxMs = sample.MaxMs
+                });
+            }
+            return points;
+        }
+
+        /// <summary>Returns sparse one-minute aggregates for the selected series and time range.</summary>
+        public object History(string key, int minutes)
+        {
+            minutes = Math.Clamp(minutes, 1, HistoryMinutes);
+            lock (_gate)
+            {
+                var captured = _clock.GetUtcNow();
+                long now = captured.ToUnixTimeSeconds() / 60;
+                Counters? counters = string.Equals(key, "(other)", StringComparison.OrdinalIgnoreCase)
+                    ? _overflow : _series.GetValueOrDefault(key);
+                return new
+                {
+                    startedUtc = _startedUtc,
+                    capturedUtc = captured.UtcDateTime,
+                    windowMinutes = minutes,
+                    intervalSeconds = 60,
+                    points = counters is null ? Array.Empty<object>() : DescribeHistory(counters, now, minutes)
+                };
+            }
+        }
+
         /// <summary>Returns a detached snapshot without exposing mutable counters.</summary>
         public object Snapshot()
         {
@@ -78,7 +148,7 @@ namespace CodeProject.AI.Server.Backend
                 var series = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in _series) series.Add(entry.Key, Describe(entry.Value));
                 if (_overflow.Count > 0) series.Add("(other)", Describe(_overflow));
-                return new { startedUtc = _startedUtc, capturedUtc = DateTime.UtcNow, series };
+                return new { startedUtc = _startedUtc, capturedUtc = _clock.GetUtcNow().UtcDateTime, series };
             }
         }
     }
