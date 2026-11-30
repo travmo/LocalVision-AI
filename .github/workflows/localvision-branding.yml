@@ -5,8 +5,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: localvision-preview-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   telemetry:
+    if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/feature/localvision-branding'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -40,6 +44,14 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build isolated candidate
         run: docker build --label org.opencontainers.image.title="LocalVision AI Preview" --label org.opencontainers.image.licenses=SSPL-1.0 --label org.opencontainers.image.version=preview-${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t localvision-preview:candidate .
+      - name: Verify exact private source metadata
+        env:
+          EXPECTED_SOURCE: https://github.com/${{ github.repository }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.source" }}' localvision-preview:candidate)" = "$EXPECTED_SOURCE"
+          test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' localvision-preview:candidate)" = "$EXPECTED_REVISION"
       - name: Start constrained test container
         run: |
           docker run -d --name localvision-preview-test --cpus=4 --memory=8g --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp -p 127.0.0.1:32169:32168 localvision-preview:candidate
