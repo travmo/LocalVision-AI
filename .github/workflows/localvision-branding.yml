@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
       - name: Build isolated candidate
@@ -113,6 +114,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Store validated preview in private GHCR
+        if: github.repository == 'travmo/LocalVision-AI' && github.event.repository.private == true && github.ref == 'refs/heads/feature/localvision-branding'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/travmo/localvision-ai:preview-${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker tag localvision-preview:candidate "$image"
+          docker push "$image"
+          echo "Preview image: $image" >> "$GITHUB_STEP_SUMMARY"
+          docker image inspect --format '{{json .RepoDigests}}' "$image" >> "$GITHUB_STEP_SUMMARY"
       - name: Container diagnostics
         if: always()
         run: docker logs --tail 200 localvision-preview-test || true
