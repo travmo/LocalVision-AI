@@ -9,6 +9,7 @@ on:
 
 jobs:
   package_and_upload:
+    if: github.repository == 'travmo/CodeProject.AI-Server'
     runs-on: ubuntu-latest
 
     steps:
