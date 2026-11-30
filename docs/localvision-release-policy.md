@@ -8,7 +8,7 @@ LocalVision AI is an independently maintained modified fork of CodeProject.AI Se
 - Preview: explicitly selected, tested commit; immutable commit-specific image tag and recorded digest. Opt-in only. No automatic installation.
 - Stable: explicitly approved, versioned release, published only after acceptance checks and rollback rehearsal.
 
-The first branded preview is currently build-and-test only. Do not enable public publishing under a new package name until the distribution license review and name availability review are complete. Owner-only private previews may be stored in the private registry for personal use. Existing telemetry and development tags are not stable releases.
+Validated branded preview builds are stored in GHCR under commit-specific tags. The source repository is public; package visibility is separately controlled. Complete distribution license and name availability review before making the package available to third parties. Existing telemetry and development tags are not stable releases.
 
 ## Release gates
 
@@ -30,6 +30,6 @@ Keep inference local and avoid sending camera test images or private footage to 
 
 ## Repository migration (2026-11-30)
 
-Active development now takes place at https://github.com/travmo/LocalVision-AI (private, independent repository). The previous public fork at https://github.com/travmo/CodeProject.AI-Server remains available for earlier distributed builds. Do not delete it or remove their corresponding source. Private previews are for personal use only until a compliant corresponding-source distribution mechanism is established. Owner-only private registry previews are now authorized after successful validation; public distribution and automatic deployment remain disabled.
+Active development now takes place at https://github.com/travmo/LocalVision-AI (public, independent repository). The previous public fork at https://github.com/travmo/CodeProject.AI-Server remains available for earlier distributed builds. Do not delete it or remove their corresponding source. The public repository supplies the build source at the exact OCI revision. A complete dependency and license review is still outstanding. Registry uploads after validation are authorized; automatic deployment remains disabled.
 
-Private preview images use `ghcr.io/travmo/localvision-ai:preview-<commit SHA>` only. Verify package visibility is private before use; do not grant third-party access before the licensing review is complete. Prefer digest-pinned deployment, and keep Unraid authentication read-only. No floating tags or automatic installation.
+Preview images use `ghcr.io/travmo/localvision-ai:preview-<commit SHA>` only. Package visibility is managed separately in GitHub. Prefer digest-pinned deployment; public packages can be pulled without authentication. The experimental image contains no bundled model weights. No floating tags or automatic installation.
