@@ -8,6 +8,8 @@ RUN dotnet publish modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csp
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 libfreetype6 curl procps && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
+COPY LICENCE.md THIRD-PARTY-NOTICES.md /app/licenses/
+COPY modules/ObjectDetectionYOLOv5Net/LICENSE /app/licenses/YOLOv5Net-LICENSE
 COPY --from=build /out/server/ /app/server/
 COPY --from=build /out/module/bin/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
 COPY modules/ObjectDetectionYOLOv5Net/modulesettings.json /app/preinstalled-modules/ObjectDetectionYOLOv5Net/modulesettings.json
