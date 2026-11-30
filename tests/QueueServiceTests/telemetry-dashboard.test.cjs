@@ -159,3 +159,15 @@ test("LocalVision Explorer retains inference controls and local branding", () =>
     assert.match(explorer, /index\.html#lv-about/);
     assert.doesNotMatch(explorer, /googletagmanager|fonts\.googleapis\.com|fonts\.gstatic\.com/);
 });
+
+test("Dashboard and Explorer load the same local branding stylesheet", () => {
+    const explorer = fs.readFileSync(path.join(webroot, "explorer.html"), "utf8");
+    const css = fs.readFileSync(path.join(webroot, "assets/localvision.css"), "utf8");
+    for (const page of [html, explorer]) {
+        assert.match(page, /href="assets\/localvision\.css\?v=1"/);
+        assert.doesNotMatch(page, /\.lv-header\s*\{/);
+    }
+    assert.match(css, /\.lv-header\s*\{/);
+    assert.match(css, /@media \(max-width: 600px\)/);
+    assert.doesNotMatch(css, /@import|https?:\/\//);
+});
