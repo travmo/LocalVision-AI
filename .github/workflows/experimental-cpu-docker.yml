@@ -10,7 +10,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  packages: write
 concurrency:
   group: experimental-cpu-docker-${{ github.ref }}
   cancel-in-progress: true
@@ -34,7 +33,7 @@ jobs:
         if: always()
         run: docker logs cpai-test || true
       - name: Publish tested image to GHCR
-        if: github.ref == 'refs/heads/develop'
+        if: github.repository == 'travmo/CodeProject.AI-Server' && github.ref == 'refs/heads/develop'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
