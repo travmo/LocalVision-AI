@@ -1,0 +1,18 @@
+name: LocalVision dashboard checks
+on:
+  push:
+    branches: [feature/localvision-branding]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: node --check src/server/wwwroot/assets/telemetry.js
+      - run: node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
