@@ -27,3 +27,7 @@ Keep the existing server/API version and internal identifiers until compatibilit
 ## Privacy and scope
 
 Keep inference local and avoid sending camera test images or private footage to the public repository. Dashboard branding changes must not alter inference, model files or live container configuration. External module resources and remaining dependencies require separate review; removing dashboard analytics is not a claim of a complete offline/privacy audit.
+
+## Repository migration (2026-11-30)
+
+Active development now takes place at https://github.com/travmo/LocalVision-AI (private, independent repository). The previous public fork at https://github.com/travmo/CodeProject.AI-Server remains available for earlier distributed builds. Do not delete it or remove their corresponding source. Private previews are for personal use only until a compliant corresponding-source distribution mechanism is established. No automatic registry publishing is authorized during migration.
