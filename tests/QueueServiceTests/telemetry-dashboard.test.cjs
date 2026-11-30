@@ -138,3 +138,13 @@ test("dashboard does not initiate legacy upstream server update checks", () => {
     assert.match(html, /id="server-version"[^>]*Docker updates are managed externally/);
     assert.match(html, /getDownloadableModules\s*\(/);
 });
+
+test("LocalVision dashboard identity retains compatibility and license links", () => {
+    assert.match(html, /<title>LocalVision AI \| Inference Server<\/title>/);
+    assert.match(html, /id="explorer-launcher"[^>]*href="explorer.html"/);
+    assert.match(html, /id="lv-about"/);
+    assert.match(html, /independently maintained modified fork of CodeProject\.AI Server/);
+    assert.match(html, /LICENCE\.md/);
+    assert.match(html, /THIRD-PARTY-NOTICES\.md/);
+    assert.doesNotMatch(html, /googletagmanager|fonts\.googleapis\.com|fonts\.gstatic\.com/);
+});
