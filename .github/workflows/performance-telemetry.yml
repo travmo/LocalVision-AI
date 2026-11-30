@@ -35,7 +35,6 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v5
       - name: Build isolated candidate
@@ -67,7 +66,7 @@ jobs:
         if: always()
         run: docker logs --tail 200 cpai-telemetry-test || true
       - name: Publish commit-specific candidate only
-        if: github.ref == 'refs/heads/feature/performance-telemetry'
+        if: github.repository == 'travmo/CodeProject.AI-Server' && github.ref == 'refs/heads/feature/performance-telemetry'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
