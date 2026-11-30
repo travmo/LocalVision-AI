@@ -1,4 +1,4 @@
-name: LocalVision dashboard checks
+name: LocalVision preview validation
 on:
   push:
     branches: [feature/localvision-branding]
@@ -6,13 +6,72 @@ on:
 permissions:
   contents: read
 jobs:
-  dashboard:
+  telemetry:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-dotnet@v5
         with:
-          node-version: '24'
-      - run: node --check src/server/wwwroot/assets/telemetry.js
-      - run: node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
+          dotnet-version: '10.0.x'
+      - name: Build server
+        run: dotnet build src/server/Server.csproj -c Release
+      - name: Build YOLOv5 .NET for CPU
+        run: dotnet build modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU
+      - name: SDK regression tests
+        run: dotnet test tests/CodeProject.AI.SDK.Tests/CodeProject.AI.SDK.Tests.csproj -c Release
+      - name: All queue and telemetry tests
+        run: dotnet test tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj -c Release
+      - name: Benchmark script syntax
+        run: python3 -m py_compile devops/utils/benchmark_detection.py devops/utils/compare_detection_benchmarks.py
+      - name: Validate dashboard JavaScript and behavior
+        run: |
+          node --check src/server/wwwroot/assets/telemetry.js
+          node --check src/server/wwwroot/assets/explorer.js
+          node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
+
+  candidate:
+    needs: telemetry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build isolated candidate
+        run: docker build --label org.opencontainers.image.title="LocalVision AI Preview" --label org.opencontainers.image.licenses=SSPL-1.0 --label org.opencontainers.image.version=preview-${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t localvision-preview:candidate .
+      - name: Start constrained test container
+        run: |
+          docker run -d --name localvision-preview-test --cpus=4 --memory=8g --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp -p 127.0.0.1:32169:32168 localvision-preview:candidate
+      - name: Smoke test dashboard and telemetry APIs
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:32169
+          for i in $(seq 1 60); do
+            if curl -fsS "$base/v1/server/telemetry" > /tmp/cpai-summary.json; then break; fi
+            sleep 2
+          done
+          curl -fsS "$base/" > /tmp/localvision-dashboard.html
+          grep -q 'performance-panel' /tmp/localvision-dashboard.html
+          grep -q 'LocalVision AI | Inference Server' /tmp/localvision-dashboard.html
+          curl -fsS "$base/explorer.html" > /tmp/localvision-explorer.html
+          grep -q 'LocalVision AI | Explorer' /tmp/localvision-explorer.html
+          curl -fsS "$base/assets/localvision.css?v=1" > /tmp/localvision.css
+          grep -q 'lv-header' /tmp/localvision.css
+          docker exec localvision-preview-test test -s /app/licenses/LICENCE.md
+          docker exec localvision-preview-test test -s /app/licenses/THIRD-PARTY-NOTICES.md
+          docker exec localvision-preview-test test -s /app/licenses/YOLOv5Net-LICENSE
+          curl -fsS "$base/assets/telemetry.js" > /tmp/localvision-preview.js
+          node --check /tmp/localvision-preview.js
+          curl -fsS "$base/v1/server/telemetry/history?series=IPcam-general&minutes=60" > /tmp/cpai-history.json
+          python3 -c 'import json; s=json.load(open("/tmp/cpai-summary.json")); h=json.load(open("/tmp/cpai-history.json")); assert isinstance(s["series"],dict); assert h["windowMinutes"]==60 and isinstance(h["points"],list)'
+          for i in $(seq 1 50); do
+            curl -fsS "$base/v1/server/telemetry/resources?minutes=60" > /tmp/cpai-resources.json
+            if python3 -c 'import json; r=json.load(open("/tmp/cpai-resources.json")); p=r["points"]; assert p and p[-1]["workingSetBytes"]>0 and p[-1]["cpuPercent"]>=0 and p[-1]["cgroupMemoryBytes"]>0 and p[-1]["cgroupCpuPercent"]>=0 and p[-1]["cgroupMemoryLimitBytes"]==8589934592 and p[-1]["cgroupCpuQuotaCores"]==4'; then break; fi
+            if [ "$i" = 50 ]; then exit 1; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' localvision-preview-test)" = "true false 0"
+      - name: Container diagnostics
+        if: always()
+        run: docker logs --tail 200 localvision-preview-test || true
