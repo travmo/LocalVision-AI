@@ -54,7 +54,14 @@ jobs:
           test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' localvision-preview:candidate)" = "$EXPECTED_REVISION"
       - name: Start constrained test container
         run: |
-          docker run -d --name localvision-preview-test --cpus=4 --memory=8g --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp -p 127.0.0.1:32169:32168 localvision-preview:candidate
+          set -euo pipefail
+          cpu_limit=$(nproc)
+          if [ "$cpu_limit" -gt 4 ]; then cpu_limit=4; fi
+          mem_limit=$(awk '/MemTotal:/ {printf "%.0f", int($2 * 1024 * 0.75 / 4096) * 4096}' /proc/meminfo)
+          if [ "$mem_limit" -gt 8589934592 ]; then mem_limit=8589934592; fi
+          echo "PREVIEW_CPU_LIMIT=$cpu_limit" >> "$GITHUB_ENV"
+          echo "PREVIEW_MEMORY_LIMIT=$mem_limit" >> "$GITHUB_ENV"
+          docker run -d --name localvision-preview-test --cpus="$cpu_limit" --memory="$mem_limit" --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp -p 127.0.0.1:32169:32168 localvision-preview:candidate
       - name: Smoke test dashboard and telemetry APIs
         run: |
           set -euo pipefail
@@ -79,7 +86,7 @@ jobs:
           python3 -c 'import json; s=json.load(open("/tmp/cpai-summary.json")); h=json.load(open("/tmp/cpai-history.json")); assert isinstance(s["series"],dict); assert h["windowMinutes"]==60 and isinstance(h["points"],list)'
           for i in $(seq 1 50); do
             curl -fsS "$base/v1/server/telemetry/resources?minutes=60" > /tmp/cpai-resources.json
-            if python3 -c 'import json; r=json.load(open("/tmp/cpai-resources.json")); p=r["points"]; assert p and p[-1]["workingSetBytes"]>0 and p[-1]["cpuPercent"]>=0 and p[-1]["cgroupMemoryBytes"]>0 and p[-1]["cgroupCpuPercent"]>=0 and p[-1]["cgroupMemoryLimitBytes"]==8589934592 and p[-1]["cgroupCpuQuotaCores"]==4'; then break; fi
+            if python3 -c 'import json; r=json.load(open("/tmp/cpai-resources.json")); p=r["points"]; assert p and p[-1]["workingSetBytes"]>0 and p[-1]["cpuPercent"]>=0 and p[-1]["cgroupMemoryBytes"]>0 and p[-1]["cgroupCpuPercent"]>=0 and p[-1]["cgroupMemoryLimitBytes"]==int(__import__("os").environ["PREVIEW_MEMORY_LIMIT"]) and p[-1]["cgroupCpuQuotaCores"]==int(__import__("os").environ["PREVIEW_CPU_LIMIT"])'; then break; fi
             if [ "$i" = 50 ]; then exit 1; fi
             sleep 2
           done
