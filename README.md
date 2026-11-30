@@ -1,3 +1,15 @@
+# LocalVision AI — development preview
+
+**Independent modified fork of CodeProject.AI Server.** This branch includes modifications made in November 2026: .NET 10 and CPU ONNX runtime updates, Docker runtime configuration, in-memory performance/resource monitoring, dashboard and Explorer branding, and removal of legacy dashboard server-update polling and external analytics/font requests.
+
+The original server is licensed under the [Server Side Public License, version 1](LICENCE.md). Original copyright, license and third-party notices remain applicable. See [third-party notices](THIRD-PARTY-NOTICES.md), the [release policy](docs/localvision-release-policy.md), and the [original project](https://github.com/codeproject/CodeProject.AI-Server). This software is provided without warranty.
+
+This is an unapproved development preview, not an official CodeProject release. The current validation target is Linux x86-64 Docker CPU inference. Other upstream platform and module claims below have not been revalidated for LocalVision AI. The original download link below refers to upstream software, not this fork.
+
+---
+
+## Original upstream README (retained for reference)
+
 [![made-for-VSCode](https://img.shields.io/badge/Made%20for-VSCode-1f425f.svg)](https://open.vscode.dev/codeproject/CodeProject.AI-Server/) [![made-with-dotnet](https://img.shields.io/badge/Made%20with-net9.0-blue)](https://dotnet.microsoft.com/) [![made-with-python](https://img.shields.io/badge/Made%20with-Python-orange)](https://www.python.org/) [![GitHub license](https://img.shields.io/badge/License-SSPL-green)](https://www.mongodb.com/licensing/server-side-public-license) [![Open Source Love svg2](https://badges.frapsoft.com/os/v2/open-source.svg?v=103)](https://github.com/ellerbrock/open-source-badges/)
 <!--
 &nbsp; &nbsp;
