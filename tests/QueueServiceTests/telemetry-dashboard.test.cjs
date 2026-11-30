@@ -148,3 +148,14 @@ test("LocalVision dashboard identity retains compatibility and license links", (
     assert.match(html, /THIRD-PARTY-NOTICES\.md/);
     assert.doesNotMatch(html, /googletagmanager|fonts\.googleapis\.com|fonts\.gstatic\.com/);
 });
+
+test("LocalVision Explorer retains inference controls and local branding", () => {
+    const explorer = fs.readFileSync(path.join(webroot, "explorer.html"), "utf8");
+    assert.match(explorer, /<title>LocalVision AI \| Explorer<\/title>/);
+    for (const id of ["serviceUrl", "serviceTimeoutSecTxt", "serverStatus", "myform", "DemoTabs", "imgPreview", "imgMask", "sndPreview"]) {
+        assert.ok(explorer.includes('id="' + id + '"'), "Missing Explorer control: " + id);
+    }
+    assert.match(explorer, /assets\/explorer\.js/);
+    assert.match(explorer, /index\.html#lv-about/);
+    assert.doesNotMatch(explorer, /googletagmanager|fonts\.googleapis\.com|fonts\.gstatic\.com/);
+});
