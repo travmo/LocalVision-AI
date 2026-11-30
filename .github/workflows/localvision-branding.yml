@@ -91,6 +91,28 @@ jobs:
             sleep 2
           done
           test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' localvision-preview-test)" = "true false 0"
+      - name: Export validated preview image
+        run: |
+          set -euo pipefail
+          mkdir -p preview-export
+          tag="localvision-ai:preview-${GITHUB_SHA}"
+          docker tag localvision-preview:candidate "$tag"
+          docker save "$tag" | gzip -1 > preview-export/localvision-image.tar.gz
+          (
+            cd preview-export
+            sha256sum localvision-image.tar.gz > SHA256SUMS
+          )
+          printf 'repository=%s\nrevision=%s\nimage=%s\nimage_id=%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$tag" \
+            "$(docker image inspect -f '{{.Id}}' "$tag")" > preview-export/build-info.txt
+      - name: Upload private validated preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: localvision-preview-${{ github.sha }}
+          path: preview-export/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Container diagnostics
         if: always()
         run: docker logs --tail 200 localvision-preview-test || true
