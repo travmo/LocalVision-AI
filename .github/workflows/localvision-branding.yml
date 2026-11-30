@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build isolated candidate
         run: docker build --label org.opencontainers.image.title="LocalVision AI Preview" --label org.opencontainers.image.licenses=SSPL-1.0 --label org.opencontainers.image.version=preview-${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t localvision-preview:candidate .
-      - name: Verify exact private source metadata
+      - name: Verify exact source metadata
         env:
           EXPECTED_SOURCE: https://github.com/${{ github.repository }}
           EXPECTED_REVISION: ${{ github.sha }}
@@ -106,7 +106,7 @@ jobs:
           printf 'repository=%s\nrevision=%s\nimage=%s\nimage_id=%s\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$tag" \
             "$(docker image inspect -f '{{.Id}}' "$tag")" > preview-export/build-info.txt
-      - name: Upload private validated preview
+      - name: Upload validated preview artifact
         uses: actions/upload-artifact@v4
         with:
           name: localvision-preview-${{ github.sha }}
@@ -114,8 +114,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Store validated preview in private GHCR
-        if: github.repository == 'travmo/LocalVision-AI' && github.event.repository.private == true && github.ref == 'refs/heads/feature/localvision-branding'
+      - name: Store validated preview in GHCR
+        if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/feature/localvision-branding'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -124,7 +124,11 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           docker tag localvision-preview:candidate "$image"
-          docker push "$image"
+          for attempt in 1 2 3; do
+            if docker push "$image"; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep "$((attempt * 10))"
+          done
           echo "Preview image: $image" >> "$GITHUB_STEP_SUMMARY"
           docker image inspect --format '{{json .RepoDigests}}' "$image" >> "$GITHUB_STEP_SUMMARY"
       - name: Container diagnostics
