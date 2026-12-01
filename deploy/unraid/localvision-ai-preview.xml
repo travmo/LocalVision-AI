@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Container version="2">
   <Name>LocalVision-AI</Name>
-  <Repository>ghcr.io/travmo/localvision-ai:preview-0a98b6f9b28d2f8c7c368721a526fce1ee4186e8</Repository>
-  <!-- Validated manifest digest: sha256:be3086a47243f16313750b5876f60345c8bb083488343a40a2f40fe85e71aacf -->
+  <Repository>ghcr.io/travmo/localvision-ai:preview-ca36f6c7a0777a5d78bfc9e0b66692872c8033c4</Repository>
+  <!-- Validated manifest digest: sha256:0c926bc5ec3e53d40b842bdf6c95930dcf95c12fb0c486bf05814b889a308ccb -->
   <Registry>https://github.com/users/travmo/packages/container/package/localvision-ai</Registry>
   <Project>https://github.com/travmo/LocalVision-AI</Project>
   <Support>https://github.com/travmo/LocalVision-AI/issues</Support>
@@ -15,7 +15,7 @@
   <ExtraParams>--cpus=4 --memory=8g --restart=no --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777</ExtraParams>
   <PostArgs/>
   <TemplateURL/>
-  <Icon/>
+  <Icon>https://raw.githubusercontent.com/travmo/LocalVision-AI/ca36f6c7a0777a5d78bfc9e0b66692872c8033c4/src/server/wwwroot/assets/localvision-mark.svg</Icon>
   <Beta>True</Beta>
   <License>SSPL-1.0</License>
   <Config Name="WebUI and API port" Target="32168" Default="32172" Mode="tcp" Description="Host port for dashboard and API. Use a free port; do not change existing Blue Iris settings during preview testing." Type="Port" Display="always" Required="true" Mask="false">32172</Config>
