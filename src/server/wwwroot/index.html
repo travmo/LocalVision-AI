@@ -141,6 +141,22 @@
             <div class="tab-content" id="DemoTabsContent">
 
                 <div class="tab-pane fade show active" id="status-panel" role="tabpanel" aria-labelledby="status-tab">
+                    <div class="card">
+                        <div class="card-body sub-panel">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                                <h5 class="mb-0">Inference overview</h5>
+                                <span id="overview-status" class="small text-muted" aria-live="polite">Waiting for statistics</span>
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100 lv-overview-stat"><div class="small text-muted">Total requests</div><div class="h4 mb-0 mt-1" id="overview-requests">—</div></div></div>
+                                <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100 lv-overview-stat"><div class="small text-muted">Successful requests</div><div class="h4 mb-0 mt-1" id="overview-successes">—</div></div></div>
+                                <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100 lv-overview-stat"><div class="small text-muted">Failed requests</div><div class="h4 mb-0 mt-1" id="overview-failures">—</div></div></div>
+                                <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100 lv-overview-stat"><div class="small text-muted">Average response</div><div class="h4 mb-0 mt-1" id="overview-mean">—</div></div></div>
+                            </div>
+                            <p class="small text-muted mt-3 mb-0">Completed local vision requests since server startup. Excludes model discovery and separate timing measurements.</p>
+                        </div>
+                    </div>
+
 
                     <div class="card">
                         <div class="card-body sub-panel">
