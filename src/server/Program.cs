@@ -197,7 +197,7 @@ namespace CodeProject.AI.Server
                     foreach (string line in info.Split('\n'))
                         _logger.LogInformation(line.TrimEnd());
                 
-                    _logger.LogInformation($"*** STARTING CODEPROJECT.AI SERVER");
+                    _logger.LogInformation($"*** STARTING LOCALVISION AI SERVER");
                 }
 
                 Task? hostTask = host.RunAsync();
