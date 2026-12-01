@@ -544,7 +544,7 @@ namespace CodeProject.AI.Server.Controllers
 
             bool success = response?["success"] is JsonValue successValue
                 && successValue.TryGetValue<bool>(out var succeeded) && succeeded;
-            _telemetry.Record(key, success, roundTripMs);
+            _telemetry.RecordVision(key, success, roundTripMs);
             if (!success) return;
 
             // The module already reports these durations. Missing or malformed values
