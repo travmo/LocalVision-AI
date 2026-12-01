@@ -10,6 +10,7 @@ namespace CodeProject.AI.Server.Backend
         private readonly object _gate = new();
         private readonly Dictionary<string, Counters> _series = new(StringComparer.OrdinalIgnoreCase);
         private readonly Counters _overflow = new();
+        private long _visionRequests, _visionSuccesses, _visionTotalMs;
         private readonly DateTime _startedUtc;
         private const int MaxSeries = 64;
         private const int HistoryMinutes = 24 * 60;
@@ -70,6 +71,18 @@ namespace CodeProject.AI.Server.Backend
                 if (success) sample.Success++;
                 sample.TotalMs += elapsedMs;
                 sample.MaxMs = Math.Max(sample.MaxMs, elapsedMs);
+            }
+        }
+
+        /// <summary>Records a completed vision request and its round-trip series exactly once.</summary>
+        public void RecordVision(string key, bool success, long elapsedMs)
+        {
+            lock (_gate)
+            {
+                Record(key, success, elapsedMs);
+                _visionRequests++;
+                if (success) _visionSuccesses++;
+                _visionTotalMs += Math.Max(0, elapsedMs);
             }
         }
 
@@ -148,7 +161,19 @@ namespace CodeProject.AI.Server.Backend
                 var series = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in _series) series.Add(entry.Key, Describe(entry.Value));
                 if (_overflow.Count > 0) series.Add("(other)", Describe(_overflow));
-                return new { startedUtc = _startedUtc, capturedUtc = _clock.GetUtcNow().UtcDateTime, series };
+                return new
+                {
+                    startedUtc = _startedUtc,
+                    capturedUtc = _clock.GetUtcNow().UtcDateTime,
+                    visionTotals = new
+                    {
+                        requests = _visionRequests,
+                        successes = _visionSuccesses,
+                        failures = _visionRequests - _visionSuccesses,
+                        meanMs = _visionRequests == 0 ? (double?)null : (double)_visionTotalMs / _visionRequests
+                    },
+                    series
+                };
             }
         }
     }
