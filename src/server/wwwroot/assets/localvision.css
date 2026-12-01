@@ -159,3 +159,62 @@ body.dashboard #DemoTabsContent .sub-panel {
     .dashboard #status-panel #serviceStatus .status-row .status { min-width:0; }
     .dashboard #performance-model { max-width:100%; }
 }
+
+/* Log viewer palette. Message severity and request correlation remain intact. */
+body.dashboard {
+    --lv-log-info:#24384d; --lv-log-trace:#586d81;
+    --lv-log-debug:#795a15; --lv-log-warning:#855000;
+    --lv-log-error:#a82239; --lv-log-error-bg:#fce4e8;
+    --lv-log-warning-bg:#fff0d6;
+}
+body.dashboard.dark-mode {
+    --lv-log-info:#dbe6f2; --lv-log-trace:#9aadc0;
+    --lv-log-debug:#d9bf83; --lv-log-warning:#f1c278;
+    --lv-log-error:#ff9ca9; --lv-log-error-bg:#392330;
+    --lv-log-warning-bg:#352e25;
+}
+.dashboard #logs-panel > .card {
+    padding:clamp(.85rem,2vw,1.5rem);
+}
+.dashboard #logs-panel > .card > .border {
+    margin-top:0 !important; border-radius:9px;
+}
+.dashboard :is(#logsMain,#logs) {
+    background:var(--lv-bg); color:var(--lv-log-info);
+    border:0; border-radius:8px; padding:.8rem;
+    font-size:.79rem; line-height:1.65; tab-size:4;
+}
+.dashboard #logsMain {
+    overflow:auto !important; max-height:65vh;
+}
+.dashboard .logs > div { padding:0 .35rem; border-radius:3px; }
+.dashboard .logs .information { color:var(--lv-log-info); }
+.dashboard .logs .trace { color:var(--lv-log-trace); }
+.dashboard .logs .debug { color:var(--lv-log-debug); }
+.dashboard .logs .highlight { color:var(--lv-accent); font-weight:600; }
+/* Upstream startup markers use critical styling even at information level. */
+.dashboard .logs .information.critical {
+    color:var(--lv-accent); background:var(--lv-active);
+    font-weight:650;
+}
+.dashboard .logs .warning {
+    color:var(--lv-log-warning); background:var(--lv-log-warning-bg);
+}
+.dashboard .logs .error, .dashboard .logs .critical:not(.information) {
+    color:var(--lv-log-error); background:var(--lv-log-error-bg);
+}
+.dashboard .logs .attention {
+    color:var(--lv-log-error); background:var(--lv-log-error-bg);
+}
+.dashboard #logs-panel > .card > .d-flex {
+    margin-top:.75rem; align-items:center; flex-wrap:wrap; gap:.4rem;
+}
+.dashboard #logs-panel input[type=range] { accent-color:var(--lv-accent); }
+.dashboard #logs-panel .dot-cycle {
+    animation:none; background:var(--lv-accent); margin-top:.35rem !important;
+}
+@media (max-width:768px) {
+    .dashboard #logs-panel > .card > .d-flex > .ms-auto {
+        margin-left:0 !important; flex-basis:100%;
+    }
+}
