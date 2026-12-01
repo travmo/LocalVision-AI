@@ -27,26 +27,27 @@ function fixture(options = {}) {
         if (!elements.has(id)) elements.set(id, new Element(id === "performance-model" ? "select" : "div"));
         return elements.get(id);
     };
-    let active = true, fail = false;
+    let active = true, fail = false, overviewActive = false;
+    byId("status-panel").classList = {contains: () => overviewActive};
     byId("performance-panel").classList = {contains: () => active};
     byId("performance-window").value = "60";
     const document = {hidden:false, getElementById:byId, createElement:tag=>new Element(tag),
         createElementNS:(_,tag)=>new Element(tag), addEventListener() {}};
-    let initialize, poll;
+    let initialize, poll, overviewPoll;
     vm.runInNewContext(script, {
         document, window:{addEventListener:(_,fn)=>{initialize=fn;}},
         apiServiceUrl:"http://localhost:32169", AbortSignal,
-        setInterval:fn=>{poll=fn;},
+        setInterval:(fn, interval)=>{if (interval === 15000) overviewPoll=fn; else poll=fn;},
         fetch:async url=>{
             calls.push(url);
             const data = url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
                 url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:options.resources || [resource]} :
-                {series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
+                {visionTotals:options.totals || {requests:12345,successes:12344,failures:1,meanMs:94.5},series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
             return {ok:!fail, status:503, json:async()=>data};
         }
     });
     initialize();
-    return {byId, calls, document, poll, setActive:v=>active=v, setFail:v=>fail=v,
+    return {byId, calls, document, poll, overviewPoll, setOverview:v=>overviewActive=v, setActive:v=>active=v, setFail:v=>fail=v,
         refresh:()=>byId("performance-refresh").handlers.click()};
 }
 
@@ -170,4 +171,29 @@ test("Dashboard and Explorer load the same local branding stylesheet", () => {
     assert.match(css, /\.lv-header\s*\{/);
     assert.match(css, /@media \(max-width: 600px\)/);
     assert.doesNotMatch(css, /@import|https?:\/\//);
+});
+
+test("Status overview renders exact dedicated totals without adding timing series", async () => {
+    const f = fixture();
+    f.setActive(false);
+    f.setOverview(true);
+    await f.overviewPoll();
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.byId("overview-requests").textContent, (12345).toLocaleString());
+    assert.equal(f.byId("overview-successes").textContent, (12344).toLocaleString());
+    assert.equal(f.byId("overview-failures").textContent, "1");
+    assert.equal(f.byId("overview-mean").textContent, "94.5 ms");
+    f.document.hidden = true;
+    await f.overviewPoll();
+    assert.equal(f.calls.length, 1);
+});
+
+test("Status overview marks failed refresh stale and preserves prior counts", async () => {
+    const f = fixture();
+    f.setOverview(true);
+    await f.overviewPoll();
+    f.setFail(true);
+    await f.overviewPoll();
+    assert.match(f.byId("overview-status").textContent, /unavailable.*stale/);
+    assert.equal(f.byId("overview-requests").textContent, (12345).toLocaleString());
 });
