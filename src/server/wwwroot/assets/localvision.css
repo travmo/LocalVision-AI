@@ -36,3 +36,91 @@
     .lv-brand { gap:.7rem; }
     .lv-nav { gap:.75rem !important; }
 }
+
+/* Dashboard design system: scoped to presentation, not server behavior. */
+body.dashboard {
+    --lv-bg:#eef3f8; --lv-surface:#fff; --lv-raised:#f5f8fb;
+    --lv-text:#192b40; --lv-muted:#526579; --lv-line:#cfdbe5;
+    --lv-accent:#096e70; --lv-active:#e1f3f1;
+    background:var(--lv-bg); color:var(--lv-text);
+    min-height:100vh;
+}
+body.dashboard.dark-mode {
+    --lv-bg:#0c1420; --lv-surface:#142131; --lv-raised:#1b2b3e;
+    --lv-text:#e8f0f8; --lv-muted:#a9bacb; --lv-line:#35495d;
+    --lv-accent:#79e2d5; --lv-active:#203e45;
+    color-scheme:dark;
+}
+.dashboard .main-panel {
+    background:transparent; width:min(100%,1280px);
+    padding:clamp(1rem,3vw,2.25rem) !important;
+}
+.dashboard .lv-header { border:1px solid #34495b; padding:1.4rem 1.5rem; }
+.dashboard .lv-edition {
+    padding:.35rem .65rem; border:1px solid #476071; border-radius:999px;
+}
+.dashboard .lv-nav { padding:.75rem .2rem; margin:0; }
+.dashboard .lv-nav a { color:var(--lv-muted); }
+.dashboard .lv-nav a:hover { color:var(--lv-accent); }
+.dashboard #hostname { font-family:monospace; color:var(--lv-muted); font-size:.8rem; }
+.dashboard #serverStatus { padding:.2rem .5rem; border-radius:6px; }
+.dashboard .lv-intro { padding:1.3rem 0 1.4rem; }
+.dashboard .lv-intro strong { font-size:1.65rem; letter-spacing:-.03em; }
+.dashboard .lv-intro span { color:var(--lv-muted); }
+body.dashboard #DashboardTabs {
+    gap:.35rem; padding:.4rem; border:1px solid var(--lv-line);
+    border-radius:12px; background:var(--lv-surface); margin-bottom:1rem;
+}
+body.dashboard #DashboardTabs .nav-link {
+    border:0; border-radius:8px; margin:0; color:var(--lv-muted);
+    font-weight:600; padding:.65rem .95rem; white-space:nowrap;
+}
+body.dashboard #DashboardTabs .nav-link:hover,
+body.dashboard #DashboardTabs .nav-link.active {
+    color:var(--lv-accent); background:var(--lv-active);
+}
+body.dashboard #DemoTabsContent { border:0; }
+body.dashboard #DemoTabsContent > .tab-pane > .card {
+    background:var(--lv-surface); color:var(--lv-text);
+    border:1px solid var(--lv-line); border-radius:12px; margin-bottom:1rem;
+}
+body.dashboard #DemoTabsContent .sub-panel {
+    background:transparent; padding:clamp(.85rem,2vw,1.5rem);
+}
+.dashboard #DemoTabsContent .text-muted { color:var(--lv-muted) !important; }
+.dashboard #DemoTabsContent .border { border-color:var(--lv-line) !important; }
+.dashboard #DemoTabsContent .rounded { border-radius:10px !important; }
+.dashboard #DemoTabsContent .table { color:var(--lv-text); border-color:var(--lv-line); }
+.dashboard #DemoTabsContent .table th { font-size:.82rem; color:var(--lv-muted); }
+.dashboard #DemoTabsContent .table td { font-variant-numeric:tabular-nums; }
+.dashboard #performance-panel .border.rounded {
+    background:var(--lv-raised);
+}
+.dashboard #performance-panel .h4 { font-weight:700; letter-spacing:-.035em; font-variant-numeric:tabular-nums; }
+.dashboard #performance-panel h5 { font-weight:650; letter-spacing:-.02em; }
+.dashboard #performance-panel select,
+.dashboard #serviceUrl {
+    background:var(--lv-raised); color:var(--lv-text); border:1px solid var(--lv-line);
+    border-radius:6px; padding:.3rem .45rem; max-width:100%;
+}
+.dashboard #performance-refresh { background:transparent; border-radius:7px; }
+.dashboard #performance-refresh:hover { background:var(--lv-active); color:var(--lv-accent); }
+.dashboard .logs { background:var(--lv-bg); border-color:var(--lv-line); padding:.65rem; }
+.dashboard .lv-about { color:var(--lv-muted); border-color:var(--lv-line); }
+.dashboard .lv-about summary { color:var(--lv-text); }
+.dashboard #status-panel .status-row { border-radius:9px; gap:.5rem; padding:.8rem; }
+.dashboard #status-panel .status-row .module-name { min-width:0; }
+.dashboard :is(a,button,input,select,summary):focus-visible {
+    outline:2px solid var(--lv-accent); outline-offset:3px;
+}
+@media (max-width:768px) {
+    .dashboard #DashboardTabs .nav-link { padding:.55rem .65rem; font-size:.85rem; }
+    .dashboard #status-panel .card-body > .d-flex.flex-nowrap { flex-wrap:wrap !important; gap:.5rem; }
+    .dashboard #status-panel .status-row { flex-wrap:wrap; }
+    .dashboard #status-panel .status-row .module-name { flex-basis:100%; white-space:normal; }
+    .dashboard #status-panel .status-row .status,
+    .dashboard #status-panel .status-row .inference { width:auto; }
+    .dashboard #performance-panel .row > div { min-width:0; overflow-wrap:anywhere; }
+    .dashboard #DemoTabsContent .table-responsive { max-width:100%; }
+    .dashboard #hostname { margin-left:0 !important; }
+}
