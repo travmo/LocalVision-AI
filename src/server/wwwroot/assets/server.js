@@ -111,7 +111,15 @@ function setServerStatus(text, variant, tooltip) {
 
 function setServerHostname(text,) {
     const hostnameElm = document.getElementById("hostname");
-    if (hostnameElm) hostnameElm.innerHTML = "<span class='text-white hostname-label'>" + text + "</span>";
+    if (!hostnameElm) return;
+    const label = document.createElement("span");
+    label.className = "hostname-label";
+    const hostname = String(text || "");
+    // Docker's default hostname is a short hexadecimal container ID.
+    // Keep the reported hostname accessible without presenting it as a friendly name.
+    label.textContent = /^[0-9a-f]{12}$/i.test(hostname) ? (window.location.hostname || "Local server") : (hostname || "Local server");
+    label.title = hostname ? "Reported server hostname: " + hostname : "Server hostname unavailable";
+    hostnameElm.replaceChildren(label);
 }
 
 function showCommunication(active) {
