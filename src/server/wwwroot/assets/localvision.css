@@ -124,3 +124,38 @@ body.dashboard #DemoTabsContent .sub-panel {
     .dashboard #DemoTabsContent .table-responsive { max-width:100%; }
     .dashboard #hostname { margin-left:0 !important; }
 }
+
+/* Refine the first installed preview using real-browser feedback. */
+.dashboard #status-panel #serviceStatus .status-row {
+    background:var(--lv-raised); color:var(--lv-text);
+    border:1px solid var(--lv-line); border-left:3px solid var(--lv-line);
+}
+.dashboard #status-panel #serviceStatus .status-row:hover { box-shadow:none; }
+.dashboard #status-panel #serviceStatus .status-row.started { border-left-color:var(--lv-accent); }
+.dashboard #status-panel #serviceStatus .status-row .status {
+    width:auto; min-width:6rem; flex-shrink:0; font-size:.8rem; font-weight:600;
+    text-align:center; padding:.3rem .5rem; border-radius:6px;
+    background:var(--lv-surface); color:var(--lv-text);
+}
+.dashboard #status-panel #serviceStatus .status-row.started .status {
+    background:var(--lv-active); color:var(--lv-accent);
+}
+.dashboard #status-panel #serviceStatus .status-row.alert-danger {
+    border-left-color:#df5b66;
+}
+.dashboard #status-panel #serviceStatus .status-row.alert-warning {
+    border-left-color:#d59a32;
+}
+.dashboard #status-panel #serviceStatus .status-row .btn { color:var(--lv-text); }
+.dashboard #serverStatus > span { border-radius:6px; }
+.dashboard #performance-panel select.form-select {
+    appearance:auto; background-image:none; padding:.35rem .5rem;
+    min-width:6rem;
+}
+.dashboard #performance-model { max-width:min(100%, 22rem); }
+.dashboard #status-panel input[type=range] { accent-color:var(--lv-accent); }
+.dashboard #status-panel #logs { border-radius:6px; }
+@media (max-width:768px) {
+    .dashboard #status-panel #serviceStatus .status-row .status { min-width:0; }
+    .dashboard #performance-model { max-width:100%; }
+}
