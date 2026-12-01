@@ -144,20 +144,32 @@
 
                     <div class="card">
                         <div class="card-body sub-panel">
-                            <div class="d-flex justify-content-between flex-nowrap">
-                                <div>Service Url</div>
+                            <h5 class="mb-1">Inference modules</h5>
+                            <p class="small text-muted mb-3">Monitor module availability, processing device and request counts.</p>
+                            <div id="serviceStatus" class="w-100"></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-body sub-panel">
+                            <h5 class="mb-3">Server connection</h5>
+                            <div class="d-flex justify-content-between flex-nowrap align-items-center">
+                                <label for="serviceUrl">Service URL</label>
                                 <div>
                                     <input type="text" id="serviceUrl" class="ms-2" style="width:13rem;font-size:90%;" />
                                 </div>
                                 <div class="ms-auto" id="gpuMemUsed"></div>
                             </div>
 
-                            <div class="mt-3 border border-1 border-light">
+                            <div class="small mt-3" id="latestTiming"></div>
+                            <details class="mt-3">
+                                <summary class="small fw-bold">Recent server logs</summary>
+                            <div class="mt-2 border border-1 border-light">
                                 <div id="logs" class="font-monospace text-break logs log-summary" style="height:100px;overflow-x:hidden !important;overflow-y: auto;resize:vertical;"></div>
                             </div>
                             <div class="d-flex small">
-                                <div class="text-muted">Logging level</div>
-                                <input type="range" id="logSeverity" class="tight w-25 mx-2" min="1" max="6" steps="1"
+                                <label for="logSeverity" class="text-muted">Logging level</label>
+                                <input type="range" id="logSeverity" class="tight w-25 mx-2" min="1" max="6" step="1"
                                        value="4" list="steplist" onchange="updateLogVerbosity(this)">
                                 <datalist id="steplist">
                                     <option>1</option>
@@ -171,15 +183,11 @@
                                 <div class="ms-auto"><a class="text-muted" href="javascript:0" onclick="return clearLogs()">Clear logs</a></div>
 
                             </div>
-                            <div class="small mt-1" id="latestTiming"></div>
+                            </details>
                         </div>
                     </div>
 
-                    <div class="card">
-                        <div class="card-body sub-panel">
-                            <div id="serviceStatus" class="w-100"></div>
-                        </div>
-                    </div>
+
 
                 </div>
 
@@ -195,12 +203,12 @@
                             </div>
                             <div class="row g-2 mb-4">
                                 <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100">
-                                    <div class="small text-muted">Linux cgroup CPU</div>
+                                    <div class="small text-muted">Container CPU usage</div>
                                     <div class="h4 mb-1" id="performance-cpu">—</div>
                                     <div class="small" id="performance-quota">Quota unavailable</div>
                                 </div></div>
                                 <div class="col-6 col-lg-3"><div class="border rounded p-3 h-100">
-                                    <div class="small text-muted">Linux cgroup memory</div>
+                                    <div class="small text-muted">Container memory</div>
                                     <div class="h4 mb-1" id="performance-memory">—</div>
                                     <div class="small" id="performance-limit">Limit unavailable</div>
                                 </div></div>
@@ -215,16 +223,16 @@
                                     <div class="small">Sampled every minute</div>
                                 </div></div>
                             </div>
-                            <p class="small text-muted">CPU uses 100% per logical core. Cgroup memory includes cached memory and may differ from Docker's displayed usage. Unavailable values are shown as a dash.</p>
+                            <p class="small text-muted">CPU usage is measured per logical core (100% = one fully used core). Container memory includes cache, so it may differ from Unraid's Docker display. Dashes indicate unavailable measurements.</p>
                             <div class="border rounded p-3 mb-4">
-                                <h6>Recent performance indicators</h6>
+                                <h6>Performance alerts</h6>
                                 <p class="small text-muted mb-2">Latency and failures are evaluated for the selected series. Memory indicators use available cgroup samples. These are advisory thresholds, not a diagnosis or an automatic restart trigger.</p>
                                 <div id="performance-indicators" class="small" aria-live="polite">Collecting sufficient samples to evaluate trends.</div>
                             </div>
-                            <h5>Lifetime statistics</h5>
+                            <h5>Statistics since startup</h5>
                             <div class="table-responsive">
                                 <table class="table table-sm align-middle">
-                                    <thead><tr><th scope="col">Series</th><th scope="col">Operations</th><th scope="col">Failures</th><th scope="col">Mean</th><th scope="col">P95 upper bound</th><th scope="col">Max</th></tr></thead>
+                                    <thead><tr><th scope="col">Series</th><th scope="col">Operations</th><th scope="col">Failures</th><th scope="col">Average</th><th scope="col" title="Upper bound of the measured 95th percentile latency bucket">P95 upper bound</th><th scope="col">Max</th></tr></thead>
                                     <tbody id="performance-series"></tbody>
                                 </table>
                             </div>
@@ -249,12 +257,12 @@
                                 </div></div>
                                 <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
                                     <h6>CPU history</h6>
-                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Cgroup &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
                                     <div id="performance-cpu-chart" class="small">Waiting for samples</div>
                                 </div></div>
                                 <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
                                     <h6>Memory history</h6>
-                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Cgroup &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
                                     <div id="performance-memory-chart" class="small">Waiting for samples</div>
                                 </div></div>
                             </div>
@@ -262,7 +270,7 @@
                             <p class="small text-muted">Latest 12 populated minute intervals in the selected window. History is retained in memory and resets on restart.</p>
                             <div class="table-responsive">
                                 <table class="table table-sm align-middle">
-                                    <thead><tr><th scope="col">Time</th><th scope="col">Operations</th><th scope="col">Failures</th><th scope="col">Mean</th><th scope="col">Max</th></tr></thead>
+                                    <thead><tr><th scope="col">Time</th><th scope="col">Operations</th><th scope="col">Failures</th><th scope="col">Average</th><th scope="col">Max</th></tr></thead>
                                     <tbody id="performance-history"></tbody>
                                 </table>
                             </div>
