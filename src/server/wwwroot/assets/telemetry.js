@@ -250,12 +250,37 @@
         byId("performance-history-empty").hidden = points.length !== 0;
     }
 
+    let overviewBusy = false;
+    async function refreshOverview() {
+        if (overviewBusy || document.hidden || !byId("status-panel").classList.contains("active")) return;
+        overviewBusy = true;
+        try {
+            const summary = await get("");
+            if (document.hidden || !byId("status-panel").classList.contains("active")) return;
+            const totals = summary.visionTotals;
+            if (!totals || !["requests", "successes", "failures"].every(key => Number.isSafeInteger(totals[key]) && totals[key] >= 0)
+                || totals.requests !== totals.successes + totals.failures) throw new Error("Missing or invalid vision totals");
+            for (const key of ["requests", "successes", "failures"])
+                byId("overview-" + key).textContent = totals[key].toLocaleString();
+            byId("overview-mean").textContent = ms(totals.meanMs);
+            byId("overview-status").textContent = "Updated " + new Date().toLocaleTimeString();
+        } catch (error) {
+            byId("overview-status").textContent = "Statistics unavailable; values may be stale.";
+        } finally {
+            overviewBusy = false;
+        }
+    }
+
     window.addEventListener("DOMContentLoaded", () => {
         byId("performance-tab").addEventListener("shown.bs.tab", refresh);
         byId("performance-refresh").addEventListener("click", refresh);
         byId("performance-model").addEventListener("change", refresh);
         byId("performance-window").addEventListener("change", refresh);
         document.addEventListener("visibilitychange", refresh);
+        byId("status-tab").addEventListener("shown.bs.tab", refreshOverview);
+        document.addEventListener("visibilitychange", refreshOverview);
+        setInterval(refreshOverview, 15000);
+        void refreshOverview();
         setInterval(() => { if (!busy) void refresh(); }, 60000);
     });
 })();
