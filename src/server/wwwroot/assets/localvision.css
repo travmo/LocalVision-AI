@@ -218,3 +218,74 @@ body.dashboard.dark-mode {
         margin-left:0 !important; flex-basis:100%;
     }
 }
+
+/* Explorer shares the dashboard palette without changing module-generated controls. */
+body.explorer {
+    --lv-bg:#eef3f8; --lv-surface:#fff; --lv-raised:#f5f8fb;
+    --lv-text:#192b40; --lv-muted:#526579; --lv-line:#cfdbe5;
+    --lv-accent:#096e70; --lv-active:#e1f3f1;
+    background:var(--lv-bg); color:var(--lv-text); min-height:100vh;
+}
+body.explorer.dark-mode {
+    --lv-bg:#0c1420; --lv-surface:#142131; --lv-raised:#1b2b3e;
+    --lv-text:#e8f0f8; --lv-muted:#a9bacb; --lv-line:#35495d;
+    --lv-accent:#79e2d5; --lv-active:#203e45;
+    color-scheme:dark;
+}
+.explorer .lv-header + .card {
+    padding:1rem; background:var(--lv-surface); border:1px solid var(--lv-line);
+    border-radius:12px;
+}
+.explorer .lv-header + .card > .d-flex { flex-wrap:wrap; align-items:center; gap:.35rem; }
+.explorer #myform > .d-flex {
+    display:grid !important; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+    align-items:start; gap:1rem;
+}
+.explorer #myform > .d-flex > div { width:auto !important; min-width:0; }
+.explorer #myform > .d-flex > div.position-sticky {
+    margin:0 !important; top:1rem;
+    background:var(--lv-surface); border:1px solid var(--lv-line);
+    border-radius:12px; padding:1rem;
+}
+body.explorer #DemoTabs {
+    gap:.25rem; padding:.4rem; border:1px solid var(--lv-line);
+    border-radius:12px; background:var(--lv-surface); margin-bottom:1rem;
+}
+body.explorer #DemoTabs .nav-link {
+    border:0; border-radius:8px; margin:0; color:var(--lv-muted);
+    font-weight:600; padding:.6rem .8rem;
+}
+body.explorer #DemoTabs .nav-link.active,
+body.explorer #DemoTabs .nav-link:hover { color:var(--lv-accent); background:var(--lv-active); }
+body.explorer #DemoTabsContent { border:0; }
+body.explorer #DemoTabsContent .card {
+    background:var(--lv-surface); color:var(--lv-text);
+    border:1px solid var(--lv-line); border-radius:12px; margin-bottom:1rem;
+}
+.explorer #DemoTabsContent .card-header {
+    background:transparent; border-color:var(--lv-line); font-size:1.1rem; font-weight:650;
+}
+.explorer .form-control:not(.btn):not([type=button]),
+.explorer .form-select {
+    background-color:var(--lv-raised); color:var(--lv-text); border:1px solid var(--lv-line);
+    border-radius:6px; min-width:0; max-width:100%;
+}
+.explorer .form-select { appearance:auto; background-image:none; }
+.explorer input[type=range] { accent-color:var(--lv-accent); }
+.explorer #results {
+    background:var(--lv-bg) !important; color:var(--lv-text) !important;
+    border:1px solid var(--lv-line); padding:.75rem !important;
+    border-radius:8px !important; overflow-wrap:anywhere;
+}
+.explorer #serverStatus > span { border-radius:6px; }
+.explorer footer { color:var(--lv-muted); border-color:var(--lv-line) !important; }
+.explorer :is(a,button,input,select,summary):focus-visible {
+    outline:2px solid var(--lv-accent); outline-offset:3px;
+}
+@media (max-width:800px) {
+    .explorer #myform > .d-flex { grid-template-columns:minmax(0,1fr); }
+    .explorer #myform > .d-flex > div.position-sticky { position:static !important; }
+    .explorer #hostname { margin-left:0 !important; }
+    .explorer #benchmark-panel .form-group { flex-wrap:wrap; gap:.4rem; }
+    .explorer #benchmarkModel { margin-right:0 !important; }
+}
