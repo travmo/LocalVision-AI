@@ -362,3 +362,15 @@ wget-log*
 /SDK
 /debug
 object-detect.exe
+
+# Local secrets and private development files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.netrc
+credentials.json
+secrets.json

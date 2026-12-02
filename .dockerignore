@@ -1,0 +1,10 @@
+.git
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.netrc
+**/credentials.json
+**/secrets.json
