@@ -15,7 +15,7 @@
   <ExtraParams>--cpus=4 --memory=8g --restart=no --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777</ExtraParams>
   <PostArgs/>
   <TemplateURL/>
-  <Icon>https://raw.githubusercontent.com/travmo/LocalVision-AI/feature/localvision-branding/src/server/wwwroot/assets/localvision-mark.png</Icon>
+  <Icon>https://raw.githubusercontent.com/travmo/LocalVision-AI/a3a3597d2a5618751904c3d790b555ee8affdd71/src/server/wwwroot/assets/localvision-mark.png</Icon>
   <Beta>True</Beta>
   <License>SSPL-1.0</License>
   <Config Name="WebUI and API port" Target="32168" Default="32172" Mode="tcp" Description="Host port for dashboard and API. Use a free port; do not change existing Blue Iris settings during preview testing." Type="Port" Display="always" Required="true" Mask="false">32172</Config>

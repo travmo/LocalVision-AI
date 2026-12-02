@@ -30,6 +30,6 @@ Keep inference local and avoid sending camera test images or private footage to 
 
 ## Repository migration (2026-11-30)
 
-Active development now takes place at https://github.com/travmo/LocalVision-AI (public, independent repository). The previous public fork at https://github.com/travmo/CodeProject.AI-Server remains available for earlier distributed builds. Do not delete it or remove their corresponding source. The public repository supplies the build source at the exact OCI revision. A complete dependency and license review is still outstanding. Registry uploads after validation are authorized; automatic deployment remains disabled.
+Active development takes place at https://github.com/travmo/LocalVision-AI. The repository was recreated on December 2, 2026 to protect commit email privacy. Corresponding source for previously distributed images is preserved through the mappings in [source-history](source-history/README.md). Distribution license review remains outstanding. Automatic deployment remains disabled.
 
 Preview images use `ghcr.io/travmo/localvision-ai:preview-<commit SHA>` only. Package visibility is managed separately in GitHub. Prefer digest-pinned deployment; public packages can be pulled without authentication. The experimental image contains no bundled model weights. No floating tags or automatic installation.

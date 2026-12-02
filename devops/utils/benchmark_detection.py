@@ -42,7 +42,7 @@ def metrics(values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="http://192.168.1.43:32169")
+    parser.add_argument("--url", default="http://127.0.0.1:32169")
     parser.add_argument("--model", action="append", required=True)
     parser.add_argument("--image", type=pathlib.Path, action="append", required=True,
                         help="One JPEG per model, or one shared JPEG")
