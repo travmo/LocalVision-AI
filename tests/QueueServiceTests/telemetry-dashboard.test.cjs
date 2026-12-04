@@ -40,7 +40,7 @@ function fixture(options = {}) {
         setInterval:(fn, interval)=>{if (interval === 15000) overviewPoll=fn; else poll=fn;},
         fetch:async url=>{
             calls.push(url);
-            const data = url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
+            const data = url.includes("/archive?") ? (options.archive || {capturedUtc, intervalSeconds:60, series:[], latency:[], resources:[]}) : url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
                 url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:options.resources || [resource]} :
                 {visionTotals:options.totals || {requests:12345,successes:12344,failures:1,meanMs:94.5},series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
             return {ok:!fail, status:503, json:async()=>data};
@@ -54,8 +54,8 @@ function fixture(options = {}) {
 test("visible refresh renders statistics, quota and charts", async () => {
     const f = fixture();
     await f.refresh();
-    assert.equal(f.calls.length, 3);
-    assert.match(f.calls[2], /series=IPcam-general&minutes=60/);
+    assert.equal(f.calls.length, 4);
+    assert.match(f.calls[3], /series=IPcam-general&minutes=60/);
     assert.equal(f.byId("performance-cpu").textContent, "80%");
     assert.match(f.byId("performance-quota").textContent, /20% of 4-core quota/);
     assert.equal(f.byId("performance-memory").textContent, "2 GiB");
@@ -209,4 +209,22 @@ test("worker table handles new and legacy resource samples", async () => {
     const row = f.byId("performance-workers").children[0];
     assert.deepEqual(row.children.map(c=>c.textContent), ["YOLO","123","1 GiB","—","1"]);
     assert.equal(f.byId("performance-workers-empty").hidden, true);
+});
+
+test("archive history is combined with current data without altering live worker status", async () => {
+    const f = fixture({archive:{capturedUtc:stamp(0),intervalSeconds:60,liveCoverageStartUtc:stamp(10),
+        series:["IPcam-general"],latency:[latency(20,5,100)],resources:[ram(20,4)]}});
+    await f.refresh();
+    assert.equal(f.byId("performance-history").children.length,2);
+    assert.equal(f.byId("performance-memory").textContent,"2 GiB");
+    assert.match(f.byId("performance-history-resolution").textContent,/Historical interval: 1 min/);
+});
+test("30 day window keeps live queries bounded and displays archive resolution", async () => {
+    const f = fixture({archive:{capturedUtc:stamp(0),intervalSeconds:3600,liveCoverageStartUtc:stamp(1440),
+        series:["IPcam-general"],latency:[latency(1500,10,100)],resources:[ram(1500,4)]}});
+    f.byId("performance-window").value="43200";
+    await f.refresh();
+    assert.ok(f.calls.some(u=>u.includes("/archive?minutes=43200")));
+    assert.ok(f.calls.some(u=>u.includes("/resources?minutes=1440")));
+    assert.match(f.byId("performance-history-resolution").textContent,/Historical interval: 60 min/);
 });

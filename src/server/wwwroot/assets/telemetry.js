@@ -20,7 +20,7 @@
     }
 
     // Draw directly into SVG: no chart dependency, no extra network requests.
-    function chart(id, points, capturedUtc, minutes, timeField, lines, unit) {
+    function chart(id, points, capturedUtc, minutes, timeField, lines, unit, intervalSeconds = 60) {
         const host = byId(id);
         host.replaceChildren();
         const end = Date.parse(capturedUtc);
@@ -57,7 +57,7 @@
         for (let i = 0; i <= 4; i++) {
             const time = start + (end-start)*i/4;
             add("text", {x:x(time), y:185, "text-anchor":i===0?"start":i===4?"end":"middle", fill:"currentColor", "font-size":11},
-                new Date(time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
+                Number(minutes) > 1440 ? new Date(time).toLocaleDateString([], {month:"short",day:"numeric"}) : new Date(time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
         }
         for (const line of lines) {
             let previous = null;
@@ -66,7 +66,7 @@
                 if (!Number.isFinite(value)) { previous = null; continue; }
                 const current = {x:x(sample.time), y:y(value), time:sample.time};
                 // Missing minutes are gaps, not zero activity or interpolated samples.
-                if (previous && current.time - previous.time <= 90000)
+                if (previous && current.time - previous.time <= intervalSeconds * 1500)
                     add("line", {x1:previous.x,y1:previous.y,x2:current.x,y2:current.y,stroke:line.color,"stroke-width":1.5});
                 const dot = add("circle", {cx:current.x,cy:current.y,r:1.8,fill:line.color});
                 const tip = document.createElementNS(ns,"title");
@@ -78,7 +78,7 @@
         host.append(svg);
     }
 
-    function renderStatistics(data) {
+    function renderStatistics(data, archivedSeries = []) {
         const tbody = byId("performance-series");
         tbody.replaceChildren();
         const entries = Object.entries(data.series || {}).sort(([a], [b]) => a.localeCompare(b));
@@ -99,7 +99,14 @@
             option.textContent = key;
             select.append(option);
         }
-        if (entries.some(([key]) => key === previous)) select.value = previous;
+        for (const key of archivedSeries) {
+            if (entries.some(([live]) => live.toLowerCase() === key.toLowerCase())) continue;
+            const option = document.createElement("option");
+            option.value = key;
+            option.textContent = key + " (archive)";
+            select.append(option);
+        }
+        if (entries.some(([key]) => key === previous) || archivedSeries.includes(previous)) select.value = previous;
         byId("performance-empty").hidden = entries.length !== 0;
     }
 
@@ -202,6 +209,42 @@
         }
     }
 
+    // The archive and live API remain separate; current-session alerts never use coarse history.
+    function combineHistory(archived, live, field, cutoff, intervalSeconds, capturedUtc, minutes, latency) {
+        const start = Math.floor(Date.parse(capturedUtc)/60000)*60000 - (Number(minutes)-1)*60000;
+        const end = Date.parse(capturedUtc);
+        const step = intervalSeconds * 1000;
+        const boundary = Date.parse(cutoff);
+        const fields = ["cpuPercent","workingSetBytes","managedHeapBytes","cgroupCpuPercent","cgroupMemoryBytes","workerWorkingSetBytes","workerCpuPercent"];
+        const buckets = new Map();
+        for (const p of live) {
+            const t = Date.parse(p[field]);
+            if (!Number.isFinite(t) || t < start || t > end || (Number.isFinite(boundary) && t < boundary)) continue;
+            // Clamp the first live bucket to the coverage boundary to keep its point separate from the preceding archived bucket.
+            const bin = Math.max(start + Math.floor((t-start)/step)*step, Number.isFinite(boundary) ? boundary : start);
+            if (!buckets.has(bin)) buckets.set(bin, {count:0,successes:0,total:0,max:0,sums:{},counts:{}});
+            const b = buckets.get(bin);
+            if (latency) {
+                if (!Number.isFinite(p.requests) || p.requests <= 0 || !Number.isFinite(p.meanMs)) continue;
+                b.count += p.requests; b.successes += p.successes ?? (p.requests-(p.failures||0));
+                b.total += p.requests*p.meanMs; b.max = Math.max(b.max,p.maxMs||0);
+            } else {
+                for (const key of fields) if (Number.isFinite(p[key])) {
+                    b.sums[key]=(b.sums[key]||0)+p[key]; b.counts[key]=(b.counts[key]||0)+1;
+                }
+            }
+        }
+        const points = archived.slice();
+        for (const [t,b] of buckets) {
+            if (latency && b.count === 0) continue;
+            const p = {[field]:new Date(t).toISOString()};
+            if (latency) Object.assign(p,{requests:b.count,successes:b.successes,failures:b.count-b.successes,meanMs:b.total/b.count,maxMs:b.max});
+            else for (const key of fields) p[key]=b.counts[key]?b.sums[key]/b.counts[key]:null;
+            points.push(p);
+        }
+        return points.sort((a,b)=>Date.parse(a[field])-Date.parse(b[field]));
+    }
+
     async function refresh() {
         if (!visible()) return;
         if (busy) { refreshPending = true; return; }
@@ -209,34 +252,54 @@
         const status = byId("performance-status");
         try {
             const minutes = byId("performance-window").value;
-            const [summary, resources] = await Promise.all([get(""), get("/resources?minutes=" + minutes)]);
+            const liveMinutes = Math.min(Number(minutes), 1440);
+            const selected = byId("performance-model").value;
+            const [summary, resources] = await Promise.all([get(""), get("/resources?minutes=" + liveMinutes)]);
             if (!visible()) return;
             if (minutes !== byId("performance-window").value) { refreshPending = true; return; }
-            renderStatistics(summary);
+            // Query once with the selected series (or first live series); archive-only model discovery also works after a restart.
+            let wanted = selected || Object.keys(summary.series || {}).sort((a,b)=>a.localeCompare(b))[0] || "";
+            let archive = null;
+            let archiveFailed = false;
+            try {
+                archive = await get("/archive?minutes=" + minutes + "&series=" + encodeURIComponent(wanted));
+            } catch { archiveFailed = true; }
+            if (!visible()) return;
+            if (minutes !== byId("performance-window").value || selected !== byId("performance-model").value) { refreshPending = true; return; }
+            renderStatistics(summary, archive?.series || []);
             renderResources(resources);
             const key = byId("performance-model").value;
-            const history = key ? await get("/history?series=" + encodeURIComponent(key) + "&minutes=" + minutes) : { points: [] };
+            if (archive && key && key.toLowerCase() !== wanted.toLowerCase()) {
+                try { archive = await get("/archive?minutes=" + minutes + "&series=" + encodeURIComponent(key)); }
+                catch { archive = null; archiveFailed = true; }
+            }
+            const history = key ? await get("/history?series=" + encodeURIComponent(key) + "&minutes=" + liveMinutes) : { points: [] };
             if (!visible()) return;
             if (minutes !== byId("performance-window").value || key !== byId("performance-model").value) {
                 refreshPending = true;
                 return;
             }
-            renderHistory(history.points || []);
+            const captured = archive?.capturedUtc || resources.capturedUtc || history.capturedUtc;
+            const interval = archive?.intervalSeconds || 60;
+            const latencyPoints = archive ? combineHistory(archive.latency || [], history.points || [], "minuteUtc", archive.liveCoverageStartUtc, interval, captured, minutes, true) : history.points || [];
+            const resourcePoints = archive ? combineHistory(archive.resources || [], resources.points || [], "timestampUtc", archive.liveCoverageStartUtc, interval, captured, minutes, false) : resources.points || [];
+            renderHistory(latencyPoints);
             renderIndicators(key, history, resources);
-            chart("performance-latency-chart", history.points || [], history.capturedUtc, minutes, "minuteUtc", [
+            byId("performance-history-resolution").textContent = "Historical interval: " + (interval/60) + " min. Resource values are sample averages; latency means are request-weighted." + (archiveFailed ? " Archive unavailable; showing live data only." : archive?.truncated || archive?.skippedFiles ? " Archive incomplete; some data may be missing." : "");
+            chart("performance-latency-chart", latencyPoints, captured, minutes, "minuteUtc", [
                 {label:"Mean", color:"#36a2eb", value:p=>p.meanMs},
                 {label:"Maximum", color:"#e5a33b", value:p=>p.maxMs}
-            ], " ms");
-            chart("performance-cpu-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
+            ], " ms", interval);
+            chart("performance-cpu-chart", resourcePoints, captured, minutes, "timestampUtc", [
                 {label:"Cgroup CPU", color:"#36a2eb", value:p=>p.cgroupCpuPercent},
                 {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent},
                 {label:"Workers CPU", color:"#5edbcc", value:p=>p.workerCpuPercent}
-            ], "%");
-            chart("performance-memory-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
+            ], "%", interval);
+            chart("performance-memory-chart", resourcePoints, captured, minutes, "timestampUtc", [
                 {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/1073741824:null},
                 {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/1073741824:null},
                 {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/1073741824:null}
-            ], " GiB");
+            ], " GiB", interval);
             status.textContent = "Updated " + new Date().toLocaleTimeString();
         } catch (error) {
             status.textContent = "Telemetry unavailable; displayed values may be stale.";
