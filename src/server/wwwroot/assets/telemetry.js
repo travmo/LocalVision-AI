@@ -393,9 +393,39 @@
         }
     }
 
+    async function exportCsv() {
+        const button = byId("performance-export");
+        const status = byId("performance-export-status");
+        const kind = byId("performance-export-kind").value;
+        const series = byId("performance-model").value;
+        const minutes = byId("performance-window").value;
+        if (kind === "inference" && !series) { status.textContent = "Select an inference series first."; return; }
+        button.disabled = true;
+        status.textContent = "Preparing CSV…";
+        try {
+            const response = await fetch(apiServiceUrl + "/v1/server/telemetry/export?kind=" + encodeURIComponent(kind) +
+                "&minutes=" + encodeURIComponent(minutes) + "&series=" + encodeURIComponent(series),
+                {cache:"no-store",signal:AbortSignal.timeout(60000)});
+            if (!response.ok) throw new Error("HTTP "+response.status);
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "localvision-"+kind+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".csv";
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+            status.textContent = "CSV prepared. UTC timestamps; missing values are blank.";
+        } catch {
+            status.textContent = "CSV export unavailable or exceeds limits. Retry or select a shorter window.";
+        } finally { button.disabled = false; }
+    }
+
     window.addEventListener("DOMContentLoaded", () => {
         byId("performance-tab").addEventListener("shown.bs.tab", refresh);
         byId("performance-refresh").addEventListener("click", refresh);
+        byId("performance-export").addEventListener("click", exportCsv);
         byId("performance-model").addEventListener("change", refresh);
         byId("performance-window").addEventListener("change", refresh);
         document.addEventListener("visibilitychange", refresh);

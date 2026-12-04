@@ -158,6 +158,62 @@ namespace CodeProject.AI.Server.Backend
             finally { _gate.Release(); }
         }
 
+        /// <summary>Exports original minute rows, without graph downsampling. Fails rather than silently returning partial files.</summary>
+        public byte[] ExportCsv(string kind, string? series, int minutes, DateTime captured, DateTime liveStarted,
+            JsonElement livePoints, CancellationToken cancellationToken)
+        {
+            if (!_gate.Wait(0, cancellationToken)) throw new InvalidOperationException("Historical query already running.");
+            try
+            {
+                var csv = new TelemetryCsv(kind, series);
+                long end = new DateTimeOffset(captured).ToUnixTimeSeconds()/60;
+                long start = end - minutes + 1;
+                long cutoff = Math.Max(new DateTimeOffset(liveStarted).ToUnixTimeSeconds()/60, end-1439);
+                string field = kind == "inference" ? "minuteUtc" : "timestampUtc";
+                string collection = kind == "inference" ? "performance" : "resources";
+                long bytes = 0;
+                if (_directory is not null && Directory.Exists(_directory))
+                {
+                    var files = Directory.EnumerateFiles(_directory, "*.json")
+                        .Select(p => (Path:p, Name:Path.GetFileNameWithoutExtension(p)))
+                        .Where(f => f.Name.Length == 45 && f.Name[12] == '-' &&
+                            Guid.TryParseExact(f.Name.Substring(13), "N", out _) &&
+                            DateTime.TryParseExact(f.Name.Substring(0,12), "yyyyMMddHHmm", CultureInfo.InvariantCulture,
+                                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out _))
+                        .OrderBy(f => f.Name,StringComparer.Ordinal).Take(MaxFiles+1).ToArray();
+                    if (files.Length > MaxFiles) throw new IOException("Archive file limit exceeded.");
+                    foreach (var file in files)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var stamp = DateTime.ParseExact(file.Name.Substring(0,12),"yyyyMMddHHmm",CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+                        long first = new DateTimeOffset(stamp).ToUnixTimeSeconds()/60;
+                        if (first+5 <= start || first >= cutoff || first > end) continue;
+                        using var stream = new FileStream(file.Path,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete);
+                        if (stream.Length > 1024*1024 || bytes+stream.Length > MaxReadBytes)
+                            throw new IOException("Archive read limit exceeded; select a shorter window.");
+                        bytes += stream.Length;
+                        using var doc = JsonDocument.Parse(stream);
+                        if (doc.RootElement.GetProperty("schemaVersion").GetInt32() != 1)
+                            throw new IOException("Unsupported archive schema.");
+                        foreach (var row in doc.RootElement.GetProperty(collection).EnumerateArray())
+                        {
+                            long minute = Minute(row,field);
+                            if (minute >= start && minute < cutoff && minute <= end) csv.Add(row,"archive");
+                        }
+                    }
+                }
+                foreach (var row in livePoints.EnumerateArray())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    long minute = Minute(row,field);
+                    if (minute >= start && minute >= cutoff && minute <= end) csv.Add(row,"live");
+                }
+                return csv.ToBytes();
+            }
+            finally { _gate.Release(); }
+        }
+
         private static DateTime Stamp(long minute) => DateTimeOffset.FromUnixTimeSeconds(minute * 60).UtcDateTime;
         private static long Minute(JsonElement row, string name) => row.GetProperty(name).GetDateTimeOffset().ToUnixTimeSeconds() / 60;
         private sealed class LatencyBucket { public long Count, Success, Total, Max; }

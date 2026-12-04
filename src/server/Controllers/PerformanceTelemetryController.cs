@@ -63,6 +63,31 @@ namespace CodeProject.AI.Server.Controllers
             catch (InvalidOperationException) { return StatusCode(503, "Historical query temporarily unavailable."); }
         }
 
+        /// <summary>Downloads raw minute-level telemetry for a bounded time window.</summary>
+        [HttpGet("export")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult Export([FromServices] TelemetryHistoryReader reader, [FromQuery] string kind = "resources",
+            [FromQuery] string? series = null, [FromQuery] int minutes = 60, CancellationToken cancellationToken = default)
+        {
+            if (minutes < 1 || minutes > 43200 || (kind != "resources" && kind != "workers" && kind != "inference") ||
+                (kind == "inference" && (string.IsNullOrWhiteSpace(series) || series.Length > 100)))
+                return BadRequest("Invalid telemetry export type, series or window.");
+            var live = System.Text.Json.JsonSerializer.SerializeToElement(kind == "inference"
+                ? _telemetry.History(series!, Math.Min(minutes,1440)) : _resources.Snapshot(Math.Min(minutes,1440)));
+            var summary = System.Text.Json.JsonSerializer.SerializeToElement(_telemetry.Snapshot());
+            var captured = live.GetProperty("capturedUtc").GetDateTime();
+            try
+            {
+                var bytes = reader.ExportCsv(kind,series,minutes,captured,summary.GetProperty("startedUtc").GetDateTime(),
+                    live.GetProperty("points"),cancellationToken);
+                return File(bytes,"text/csv; charset=utf-8","localvision-"+kind+"-"+captured.ToString("yyyyMMdd-HHmmss")+".csv");
+            }
+            catch (InvalidOperationException) { return StatusCode(503,"Telemetry export temporarily unavailable."); }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+                or FormatException or System.Collections.Generic.KeyNotFoundException)
+            { return StatusCode(503,"Telemetry export incomplete or exceeds limits; try a shorter window."); }
+        }
+
         /// <summary>Returns server-process CPU and memory history.</summary>
         [HttpGet("resources")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

@@ -21,7 +21,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=6"></script>
+    <script defer src="assets/telemetry.js?v=7"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -289,6 +289,13 @@
                                     <option value="20160">14 days</option>
                                     <option value="43200">30 days</option>
                                 </select>
+                                <label for="performance-export-kind" class="small">Export</label>
+                                <select id="performance-export-kind" class="form-select form-select-sm w-auto">
+                                    <option value="inference">Selected inference series</option>
+                                    <option value="resources">CPU and memory</option>
+                                    <option value="workers">Individual workers</option>
+                                </select>
+                                <button id="performance-export" class="btn btn-sm btn-outline-secondary" type="button">Export CSV</button>
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-12"><div class="border rounded p-3">
@@ -309,6 +316,7 @@
                             </div>
                             <p class="small text-muted">Hover over a sample to see its value and time. Gaps indicate missing measurements.</p>
                             <p class="small text-muted" id="performance-history-resolution"></p>
+                            <p class="small text-muted" id="performance-export-status" aria-live="polite">CSV uses original minute samples, not graph averages. Timestamps are UTC; missing values are blank.</p>
                             <p class="small text-muted">Latest 12 populated intervals in the selected window. Graphs combine available archived and live measurements; startup statistics and worker status remain current-session only.</p>
                             <div class="table-responsive">
                                 <table class="table table-sm align-middle">
