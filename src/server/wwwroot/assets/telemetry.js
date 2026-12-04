@@ -110,6 +110,20 @@
         byId("performance-memory").textContent = memory(last.cgroupMemoryBytes);
         byId("performance-process").textContent = memory(last.workingSetBytes);
         byId("performance-process-cpu").textContent = percent(last.cpuPercent);
+        const workers = Array.isArray(last.workers) ? last.workers : [];
+        const workerTable = byId("performance-workers");
+        workerTable.replaceChildren();
+        for (const worker of workers) {
+            const row = document.createElement("tr");
+            for (const value of [worker.moduleId, worker.pid, memory(worker.workingSetBytes), percent(worker.cpuPercent),
+                worker.observedReplacements == null ? "—" : number(worker.observedReplacements)]) {
+                const cell = document.createElement("td");
+                cell.textContent = value == null ? "—" : String(value);
+                row.append(cell);
+            }
+            workerTable.append(row);
+        }
+        byId("performance-workers-empty").hidden = workers.length !== 0;
         byId("performance-quota").textContent = Number.isFinite(last.cgroupCpuQuotaCores)
             ? percent(last.cgroupCpuPercent == null ? null : last.cgroupCpuPercent / last.cgroupCpuQuotaCores)
                 + " of " + number(last.cgroupCpuQuotaCores) + "-core quota" : "Quota unavailable";
@@ -215,11 +229,13 @@
             ], " ms");
             chart("performance-cpu-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
                 {label:"Cgroup CPU", color:"#36a2eb", value:p=>p.cgroupCpuPercent},
-                {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent}
+                {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent},
+                {label:"Workers CPU", color:"#5edbcc", value:p=>p.workerCpuPercent}
             ], "%");
             chart("performance-memory-chart", resources.points || [], resources.capturedUtc, minutes, "timestampUtc", [
                 {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/1073741824:null},
-                {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/1073741824:null}
+                {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/1073741824:null},
+                {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/1073741824:null}
             ], " GiB");
             status.textContent = "Updated " + new Date().toLocaleTimeString();
         } catch (error) {

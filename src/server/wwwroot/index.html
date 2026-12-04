@@ -21,7 +21,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=3"></script>
+    <script defer src="assets/telemetry.js?v=4"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -239,6 +239,17 @@
                                     <div class="small">Sampled every minute</div>
                                 </div></div>
                             </div>
+                            <div class="border rounded p-3 mb-3">
+                                <h6>Local inference workers</h6>
+                                <p class="small text-muted mb-2">Registered local module processes. RSS can include shared memory. Replacements are observed identity changes since server startup, not a complete restart log.</p>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead><tr><th>Module</th><th>PID</th><th>Memory (RSS)</th><th>CPU</th><th>Observed replacements</th></tr></thead>
+                                        <tbody id="performance-workers"></tbody>
+                                    </table>
+                                    <div class="small text-muted" id="performance-workers-empty">No worker measurements yet.</div>
+                                </div>
+                            </div>
                             <p class="small text-muted">CPU usage is measured per logical core (100% = one fully used core). Container memory includes cache, so it may differ from Unraid's Docker display. Dashes indicate unavailable measurements.</p>
                             <div class="border rounded p-3 mb-4">
                                 <h6>Performance alerts</h6>
@@ -273,12 +284,12 @@
                                 </div></div>
                                 <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
                                     <h6>CPU history</h6>
-                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process &nbsp; <span style="color:#5edbcc">●</span> Workers (total)</div>
                                     <div id="performance-cpu-chart" class="small">Waiting for samples</div>
                                 </div></div>
                                 <div class="col-12 col-lg-6"><div class="border rounded p-3 h-100">
                                     <h6>Memory history</h6>
-                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process</div>
+                                    <div class="small mb-2"><span style="color:#36a2eb">●</span> Container &nbsp; <span style="color:#e5a33b">●</span> Server process &nbsp; <span style="color:#5edbcc">●</span> Workers (total)</div>
                                     <div id="performance-memory-chart" class="small">Waiting for samples</div>
                                 </div></div>
                             </div>

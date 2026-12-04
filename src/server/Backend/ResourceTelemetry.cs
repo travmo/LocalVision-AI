@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using CodeProject.AI.Server.Modules;
 
 namespace CodeProject.AI.Server.Backend
 {
@@ -21,10 +22,12 @@ namespace CodeProject.AI.Server.Backend
         private double _peakCpu;
         private long? _peakCgroupMemory;
         private double? _peakCgroupCpu;
+        private readonly WorkerResourceTracker _workers = new();
 
         private readonly record struct Sample(DateTime TimestampUtc, double CpuPercent,
             long WorkingSetBytes, long ManagedHeapBytes, double? CgroupCpuPercent,
-            long? CgroupMemoryBytes, long? CgroupMemoryLimitBytes, double? CgroupCpuQuotaCores);
+            long? CgroupMemoryBytes, long? CgroupMemoryLimitBytes, double? CgroupCpuQuotaCores,
+            WorkerResourceSample[] Workers, long? WorkerWorkingSetBytes, double? WorkerCpuPercent);
 
         /// <summary>Initializes the resource sampler.</summary>
         public ResourceTelemetry(ILogger<ResourceTelemetry> logger) => _logger = logger;
@@ -58,9 +61,19 @@ namespace CodeProject.AI.Server.Backend
                         cgroupCpu = (current.CpuUsageMicroseconds - previous.CpuUsageMicroseconds) / 1000000.0 / cgroupSeconds * 100;
                     previousCgroup = cgroup;
                     previousCgroupTimestamp = cgroupTimestamp;
+                    var workers = _workers.Sample(ModuleProcessServices.SampleWorkerResources(),
+                        Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+                    long? workerMemory = workers.Length == 0 ? null : 0L;
+                    double? workerCpu = workers.Length == 0 ? null : 0.0;
+                    foreach (var worker in workers)
+                    {
+                        workerMemory += worker.WorkingSetBytes;
+                        workerCpu += worker.CpuPercent;
+                    }
                     var sample = new Sample(DateTime.UtcNow, cpuPercent,
                         process.WorkingSet64, GC.GetTotalMemory(false), cgroupCpu,
-                        cgroup?.MemoryBytes, cgroup?.MemoryLimitBytes, cgroup?.CpuQuotaCores);
+                        cgroup?.MemoryBytes, cgroup?.MemoryLimitBytes, cgroup?.CpuQuotaCores,
+                        workers, workerMemory, workerCpu);
 
                     lock (_gate)
                     {
@@ -101,7 +114,15 @@ namespace CodeProject.AI.Server.Backend
                         timestampUtc = sample.TimestampUtc, cpuPercent = sample.CpuPercent,
                         workingSetBytes = sample.WorkingSetBytes, managedHeapBytes = sample.ManagedHeapBytes,
                         cgroupCpuPercent = sample.CgroupCpuPercent, cgroupMemoryBytes = sample.CgroupMemoryBytes,
-                        cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes, cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores
+                        cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes, cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores,
+                        workerWorkingSetBytes = sample.WorkerWorkingSetBytes,
+                        workerCpuPercent = sample.WorkerCpuPercent,
+                        workers = Array.ConvertAll(sample.Workers, worker => new
+                        {
+                            moduleId = worker.ModuleId, pid = worker.Pid, startedUtc = worker.StartedUtc,
+                            workingSetBytes = worker.WorkingSetBytes, cpuPercent = worker.CpuPercent,
+                            observedReplacements = worker.ObservedReplacements
+                        })
                     });
                 }
             }
@@ -130,12 +151,21 @@ namespace CodeProject.AI.Server.Backend
                         cgroupCpuPercent = sample.CgroupCpuPercent,
                         cgroupMemoryBytes = sample.CgroupMemoryBytes,
                         cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes,
-                        cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores
+                        cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores,
+                        workerWorkingSetBytes = sample.WorkerWorkingSetBytes,
+                        workerCpuPercent = sample.WorkerCpuPercent,
+                        workers = Array.ConvertAll(sample.Workers, worker => new
+                        {
+                            moduleId = worker.ModuleId, pid = worker.Pid, startedUtc = worker.StartedUtc,
+                            workingSetBytes = worker.WorkingSetBytes, cpuPercent = worker.CpuPercent,
+                            observedReplacements = worker.ObservedReplacements
+                        })
                     });
                 }
                 return new
                 {
                     scope = "server-process-only",
+                    workerScope = "registered-local-module-processes",
                     cgroupScope = "current-linux-cgroup-when-available",
                     cpuBasis = "100-percent-per-logical-core",
                     capturedUtc = captured,

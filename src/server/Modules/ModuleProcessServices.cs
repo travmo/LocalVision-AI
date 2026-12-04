@@ -68,6 +68,28 @@ namespace CodeProject.AI.Server.Modules
         /// </summary>
         public int Count => _processStatuses.Count;
 
+        /// <summary>Reads bounded resource measurements from registered local module processes.</summary>
+        public static IReadOnlyList<WorkerProcessReading> SampleWorkerResources()
+        {
+            var readings = new List<WorkerProcessReading>();
+            foreach (var entry in _runningProcesses.Take(64))
+            {
+                try
+                {
+                    var process = entry.Value;
+                    process.Refresh();
+                    if (process.HasExited) continue;
+                    readings.Add(new WorkerProcessReading(entry.Key, process.Id, process.StartTime.ToUniversalTime(),
+                        process.WorkingSet64, process.TotalProcessorTime.TotalSeconds));
+                }
+                catch (InvalidOperationException) { } // Process may have exited or been disposed.
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (NotSupportedException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            return readings;
+        }
+
         /// <summary>
         /// An event that is raised when a module's state changes.
         /// </summary>

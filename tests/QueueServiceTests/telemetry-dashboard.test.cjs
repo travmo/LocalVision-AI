@@ -197,3 +197,16 @@ test("Status overview marks failed refresh stale and preserves prior counts", as
     assert.match(f.byId("overview-status").textContent, /unavailable.*stale/);
     assert.equal(f.byId("overview-requests").textContent, (12345).toLocaleString());
 });
+
+test("worker table handles new and legacy resource samples", async () => {
+    const old = fixture();
+    await old.refresh();
+    assert.equal(old.byId("performance-workers").children.length, 0);
+    assert.equal(old.byId("performance-workers-empty").hidden, false);
+    const f = fixture({resources:[{timestampUtc:stamp(1), workerWorkingSetBytes:1073741824,
+        workerCpuPercent:null, workers:[{moduleId:"YOLO",pid:123,workingSetBytes:1073741824,cpuPercent:null,observedReplacements:1}]}]});
+    await f.refresh();
+    const row = f.byId("performance-workers").children[0];
+    assert.deepEqual(row.children.map(c=>c.textContent), ["YOLO","123","1 GiB","—","1"]);
+    assert.equal(f.byId("performance-workers-empty").hidden, true);
+});
