@@ -137,7 +137,7 @@ test("dashboard does not initiate legacy upstream server update checks", () => {
     assert.doesNotMatch(html, /\bcheckForUpdates\s*\(/);
     assert.doesNotMatch(html, /setInterval\s*\(\s*checkForUpdates\b/);
     assert.match(html, /id="server-version"[^>]*Docker updates are managed externally/);
-    assert.match(html, /getDownloadableModules\s*\(/);
+    assert.match(html, /startDashboardPoll\s*\(\s*getDownloadableModules\s*,\s*updateStatusFreqSec\s*\*\s*1000\s*\)/);
 });
 
 test("LocalVision dashboard identity retains compatibility and license links", () => {
