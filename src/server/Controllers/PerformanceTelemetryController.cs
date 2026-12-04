@@ -1,3 +1,5 @@
+using System;
+using System.Threading;
 using Microsoft.AspNetCore.Mvc;
 using CodeProject.AI.Server.Backend;
 
@@ -31,6 +33,23 @@ namespace CodeProject.AI.Server.Controllers
             if (string.IsNullOrWhiteSpace(series) || series.Length > 100 || minutes < 1 || minutes > 1440)
                 return BadRequest("Specify a series name and a window from 1 to 1440 minutes.");
             return Ok(_telemetry.History(series, minutes));
+        }
+
+        /// <summary>Returns older archived points separately from the live 24-hour API.</summary>
+        [HttpGet("archive")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult Archive([FromServices] TelemetryHistoryReader reader, [FromQuery] string? series = null,
+            [FromQuery] int minutes = 60, CancellationToken cancellationToken = default)
+        {
+            if (minutes < 1 || minutes > 43200 || (series is not null && series.Length > 100))
+                return BadRequest("Specify a window from 1 to 43200 minutes and an optional series.");
+            var now = DateTime.UtcNow;
+            var live = System.Text.Json.JsonSerializer.SerializeToElement(_telemetry.Snapshot());
+            try
+            {
+                return Ok(reader.Read(series, minutes, now, live.GetProperty("startedUtc").GetDateTime(), cancellationToken));
+            }
+            catch (InvalidOperationException) { return StatusCode(503, "Historical query temporarily unavailable."); }
         }
 
         /// <summary>Returns server-process CPU and memory history.</summary>

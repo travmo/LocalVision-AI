@@ -25,6 +25,7 @@ namespace CodeProject.AI.Server.Backend
             services.AddSingleton<ResourceTelemetry>();
             services.AddHostedService<ResourceTelemetry>(provider => provider.GetRequiredService<ResourceTelemetry>());
             services.AddHostedService<TelemetryArchive>();
+            services.AddSingleton<TelemetryHistoryReader>();
             services.AddSingleton<QueueServices>();
             services.AddSingleton<CommandDispatcher>();
             services.AddSingleton<BackendRouteMap>();
