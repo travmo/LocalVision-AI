@@ -23,6 +23,33 @@ ENV CPAI_PORT=32168 \
     ServerOptions__DisableLegacyPort=true \
     ModuleOptions__InstallInitialModules=false \
     MeshOptions__Enable=false
+# Embed build metadata in the static dashboard without requiring Docker socket access.
+ARG LV_VERSION=0.1.0-dev
+ARG LV_BUILD_CHANNEL=preview
+ARG LV_BUILD_REVISION=unknown
+ARG LV_BUILD_DATE=unknown
+RUN set -eu; \
+    printf '%s\n' "$LV_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'; \
+    printf '%s\n' "$LV_BUILD_REVISION" | grep -Eq '^(unknown|[0-9a-f]{40})$'; \
+    printf '%s\n' "$LV_BUILD_DATE" | grep -Eq '^(unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$'; \
+    case "$LV_BUILD_CHANNEL" in \
+      preview) channel='Development preview' ;; \
+      nightly) channel='Nightly build' ;; \
+      beta) channel='Beta release' ;; \
+      stable) channel='Stable release' ;; \
+      *) echo "Unsupported LocalVision build channel" >&2; exit 1 ;; \
+    esac; \
+    if [ "$LV_BUILD_REVISION" = unknown ]; then short_revision='unknown revision'; else short_revision="$(printf '%.7s' "$LV_BUILD_REVISION")"; fi; \
+    for page in wwwroot/index.html wwwroot/explorer.html; do \
+      grep -Fq '0.1.0-dev · Development preview · unknown revision' "$page"; \
+      sed -i "s|0.1.0-dev · Development preview · unknown revision|$LV_VERSION · $channel · $short_revision|g" "$page"; \
+    done; \
+    sed -i \
+      -e "s|id=\"lv-build-version\">0.1.0-dev<|id=\"lv-build-version\">$LV_VERSION<|" \
+      -e "s|id=\"lv-build-channel\">Development preview<|id=\"lv-build-channel\">$channel<|" \
+      -e "s|id=\"lv-build-revision\"><code>unknown<|id=\"lv-build-revision\"><code>$LV_BUILD_REVISION<|" \
+      -e "s|id=\"lv-build-date\">unknown<|id=\"lv-build-date\">$LV_BUILD_DATE<|" \
+      wwwroot/index.html
 EXPOSE 32168
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1:32168/ || exit 1
 ENTRYPOINT ["dotnet", "CodeProject.AI.Server.dll"]

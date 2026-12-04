@@ -90,7 +90,7 @@
                         <p>Local inference. Private by design.</p>
                     </div>
                 </div>
-                <span class="lv-edition">0.1.0-dev · Development preview</span>
+                <span class="lv-edition" title="Build channel, not the Docker tag used to install this image">0.1.0-dev · Development preview · unknown revision</span>
             </header>
             <div class="d-flex align-items-center gap-3 flex-wrap top-nav-bar lv-nav">
                 <a href="https://github.com/travmo/LocalVision-AI" target="_blank" rel="noopener noreferrer">Project</a>
@@ -296,6 +296,18 @@
                 </div>
 
                 <div class="tab-pane fade show" id="system-panel" role="tabpanel" aria-labelledby="system-tab">
+                    <div class="card mb-3">
+                        <div class="card-body sub-panel">
+                            <h2 class="h5">LocalVision AI build information</h2>
+                            <dl class="mb-0">
+                                <dt>Application version</dt><dd id="lv-build-version">0.1.0-dev</dd>
+                                <dt>Build channel</dt><dd id="lv-build-channel">Development preview</dd>
+                                <dt>Source revision</dt><dd id="lv-build-revision"><code>unknown</code></dd>
+                                <dt>Build date (UTC)</dt><dd id="lv-build-date">unknown</dd>
+                            </dl>
+                            <p class="text-muted small mb-0">Build channel describes how this image was built, not the Docker tag or the role of this installation. The upstream API compatibility version is shown separately.</p>
+                        </div>
+                    </div>
                     <div class="card">
                         <div class="card-body sub-panel" style="position: relative;">
                             <div style="float:right;cursor: pointer;" onclick="copyToClipboard('serverStatusVerbose')" title="Copy to clipboard">

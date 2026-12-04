@@ -44,7 +44,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build isolated candidate
-        run: docker build --label org.opencontainers.image.title="LocalVision AI Preview" --label org.opencontainers.image.licenses=SSPL-1.0 --label org.opencontainers.image.version=preview-${{ github.sha }} --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t localvision-preview:candidate .
+        run: |
+          set -euo pipefail
+          channel=preview
+          if [ "$GITHUB_REF" = "refs/heads/develop" ]; then channel=nightly; fi
+          build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "LV_EXPECTED_CHANNEL=$channel" >> "$GITHUB_ENV"
+          echo "LV_EXPECTED_DATE=$build_date" >> "$GITHUB_ENV"
+          docker build --build-arg LV_BUILD_CHANNEL="$channel" --build-arg LV_BUILD_REVISION="$GITHUB_SHA" --build-arg LV_BUILD_DATE="$build_date" --label org.opencontainers.image.title="LocalVision AI" --label org.opencontainers.image.licenses=SSPL-1.0 --label org.opencontainers.image.version=0.1.0-dev --label org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.created="$build_date" --label io.localvision.build-channel="$channel" -f devops/docker-experimental/Dockerfile -t localvision-preview:candidate .
       - name: Verify exact source metadata
         env:
           EXPECTED_SOURCE: https://github.com/${{ github.repository }}
@@ -76,6 +83,15 @@ jobs:
           grep -q 'LocalVision AI | Inference Server' /tmp/localvision-dashboard.html
           curl -fsS "$base/explorer.html" > /tmp/localvision-explorer.html
           grep -q 'LocalVision AI | Explorer' /tmp/localvision-explorer.html
+          channel_label='Development preview'
+          if [ "$LV_EXPECTED_CHANNEL" = nightly ]; then channel_label='Nightly build'; fi
+          short_revision="$(printf '%.7s' "$GITHUB_SHA")"
+          for page in /tmp/localvision-dashboard.html /tmp/localvision-explorer.html; do
+            grep -Fq "0.1.0-dev · $channel_label · $short_revision" "$page"
+          done
+          grep -Fq "id=\"lv-build-revision\"><code>$GITHUB_SHA</code>" /tmp/localvision-dashboard.html
+          grep -Fq "id=\"lv-build-date\">$LV_EXPECTED_DATE</dd>" /tmp/localvision-dashboard.html
+          grep -Fq "id=\"lv-build-channel\">$channel_label</dd>" /tmp/localvision-dashboard.html
           curl -fsS "$base/assets/localvision.css?v=1" > /tmp/localvision.css
           grep -q 'lv-header' /tmp/localvision.css
           docker exec localvision-preview-test test -s /app/licenses/LICENCE.md
