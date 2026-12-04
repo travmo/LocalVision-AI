@@ -52,6 +52,17 @@ namespace CodeProject.AI.Server.Controllers
             catch (InvalidOperationException) { return StatusCode(503, "Historical query temporarily unavailable."); }
         }
 
+        /// <summary>Returns advisory seven-day memory trends for the currently observed worker identities.</summary>
+        [HttpGet("memory-trends")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult MemoryTrends([FromServices] TelemetryHistoryReader reader, CancellationToken cancellationToken = default)
+        {
+            var live = System.Text.Json.JsonSerializer.SerializeToElement(_resources.Snapshot(1440));
+            var captured = live.GetProperty("capturedUtc").GetDateTime();
+            try { return Ok(reader.MemoryTrends(live, captured, cancellationToken)); }
+            catch (InvalidOperationException) { return StatusCode(503, "Historical query temporarily unavailable."); }
+        }
+
         /// <summary>Returns server-process CPU and memory history.</summary>
         [HttpGet("resources")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

@@ -113,6 +113,51 @@ namespace CodeProject.AI.Server.Backend
             finally { _gate.Release(); }
         }
 
+        /// <summary>Analyzes raw worker samples over seven days, using the same bounded archive read gate.</summary>
+        public object MemoryTrends(JsonElement live, DateTime captured, CancellationToken cancellationToken)
+        {
+            if (!_gate.Wait(0, cancellationToken)) throw new InvalidOperationException("Historical query already running.");
+            try
+            {
+                var trends = new WorkerMemoryTrends(live, captured);
+                bool incomplete = false;
+                long bytes = 0;
+                if (_directory is not null && Directory.Exists(_directory))
+                {
+                    var files = Directory.EnumerateFiles(_directory, "*.json")
+                        .Select(p => (Path: p, Name: Path.GetFileNameWithoutExtension(p)))
+                        .Where(f => f.Name.Length == 45 && f.Name[12] == '-' &&
+                            Guid.TryParseExact(f.Name.Substring(13), "N", out _) &&
+                            DateTime.TryParseExact(f.Name.Substring(0, 12), "yyyyMMddHHmm", CultureInfo.InvariantCulture,
+                                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out _))
+                        .OrderByDescending(f => f.Name, StringComparer.Ordinal).Take(MaxFiles + 1).ToArray();
+                    incomplete = files.Length > MaxFiles;
+                    foreach (var file in files.Take(MaxFiles))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var stamp = DateTime.ParseExact(file.Name.Substring(0, 12), "yyyyMMddHHmm", CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+                        if (stamp < captured.AddDays(-7).AddMinutes(-5)) break;
+                        if (stamp > captured) continue;
+                        try
+                        {
+                            using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                            if (stream.Length > 1024 * 1024) { incomplete = true; continue; }
+                            if (bytes + stream.Length > MaxReadBytes) { incomplete = true; break; }
+                            bytes += stream.Length;
+                            using var doc = JsonDocument.Parse(stream);
+                            if (doc.RootElement.GetProperty("schemaVersion").GetInt32() != 1) { incomplete = true; continue; }
+                            foreach (var row in doc.RootElement.GetProperty("resources").EnumerateArray()) trends.Add(row);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
+                        { incomplete = true; }
+                    }
+                }
+                return trends.Describe(incomplete);
+            }
+            finally { _gate.Release(); }
+        }
+
         private static DateTime Stamp(long minute) => DateTimeOffset.FromUnixTimeSeconds(minute * 60).UtcDateTime;
         private static long Minute(JsonElement row, string name) => row.GetProperty(name).GetDateTimeOffset().ToUnixTimeSeconds() / 60;
         private sealed class LatencyBucket { public long Count, Success, Total, Max; }
