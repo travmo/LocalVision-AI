@@ -1,7 +1,7 @@
 name: LocalVision preview validation
 on:
   push:
-    branches: [feature/localvision-branding]
+    branches: [feature/localvision-branding, develop]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   telemetry:
-    if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/feature/localvision-branding'
+    if: github.repository == 'travmo/LocalVision-AI' && (github.ref == 'refs/heads/feature/localvision-branding' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -115,7 +115,7 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Store validated preview in GHCR
-        if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/feature/localvision-branding'
+        if: github.repository == 'travmo/LocalVision-AI' && (github.ref == 'refs/heads/feature/localvision-branding' || github.ref == 'refs/heads/develop')
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -131,6 +131,22 @@ jobs:
           done
           echo "Preview image: $image" >> "$GITHUB_STEP_SUMMARY"
           docker image inspect --format '{{json .RepoDigests}}' "$image" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_REF" = "refs/heads/develop" ]; then
+            head_sha=$(git ls-remote origin refs/heads/develop | cut -f1)
+            if [ "$head_sha" != "$GITHUB_SHA" ]; then
+              echo "Skipping nightly publication for superseded commit."
+              exit 0
+            fi
+            nightly="ghcr.io/travmo/localvision-ai:nightly"
+            docker tag localvision-preview:candidate "$nightly"
+            for attempt in 1 2 3; do
+              if docker push "$nightly"; then break; fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 10))"
+            done
+            echo "Nightly image: $nightly" >> "$GITHUB_STEP_SUMMARY"
+            docker image inspect --format '{{json .RepoDigests}}' "$nightly" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Container diagnostics
         if: always()
         run: docker logs --tail 200 localvision-preview-test || true
