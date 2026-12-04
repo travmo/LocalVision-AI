@@ -108,6 +108,21 @@ jobs:
             sleep 2
           done
           test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' localvision-preview-test)" = "true false 0"
+      - name: Verify telemetry archive survives container shutdown
+        run: |
+          set -euo pipefail
+          docker stop --time 45 localvision-preview-test
+          mkdir -p /tmp/localvision-archive
+          docker cp localvision-preview-test:/etc/codeproject/ai/telemetry-archive-v1/. /tmp/localvision-archive/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          batches = [json.loads(p.read_text()) for p in Path('/tmp/localvision-archive').glob('*.json')]
+          assert batches and all(b['schemaVersion'] == 1 for b in batches)
+          assert any(b['resources'] for b in batches)
+          assert all('sessionId' in b and 'firstMinuteUtc' in b and 'endMinuteExclusiveUtc' in b for b in batches)
+          print('Persistent telemetry batches:', len(batches))
+          PY
       - name: Export validated preview image
         run: |
           set -euo pipefail
