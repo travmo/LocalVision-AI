@@ -153,6 +153,31 @@ namespace CodeProject.AI.Server.Backend
             }
         }
 
+        /// <summary>Copies completed or partial minute aggregates for a bounded archive batch.</summary>
+        public IReadOnlyList<object> ArchiveMinutes(long firstMinute, long endMinuteExclusive)
+        {
+            if (endMinuteExclusive <= firstMinute || endMinuteExclusive - firstMinute > 5)
+                throw new ArgumentOutOfRangeException(nameof(endMinuteExclusive));
+            var rows = new List<object>();
+            lock (_gate)
+            {
+                void Copy(string key, Counters counters)
+                {
+                    for (long minute = firstMinute; minute < endMinuteExclusive; minute++)
+                    {
+                        int index = (int)((minute % HistoryMinutes + HistoryMinutes) % HistoryMinutes);
+                        var sample = counters.History[index];
+                        if (sample.Minute != minute || sample.Count == 0) continue;
+                        rows.Add(new { series = key, minuteUtc = DateTimeOffset.FromUnixTimeSeconds(minute * 60).UtcDateTime,
+                            requests = sample.Count, successes = sample.Success, totalMs = sample.TotalMs, maxMs = sample.MaxMs });
+                    }
+                }
+                foreach (var entry in _series) Copy(entry.Key, entry.Value);
+                Copy("(other)", _overflow);
+            }
+            return rows;
+        }
+
         /// <summary>Returns a detached snapshot without exposing mutable counters.</summary>
         public object Snapshot()
         {

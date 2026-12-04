@@ -82,6 +82,32 @@ namespace CodeProject.AI.Server.Backend
             }
         }
 
+        /// <summary>Copies resource samples in a bounded archive interval without holding the lock during disk I/O.</summary>
+        public IReadOnlyList<object> ArchiveMinutes(long firstMinute, long endMinuteExclusive)
+        {
+            if (endMinuteExclusive <= firstMinute || endMinuteExclusive - firstMinute > 5)
+                throw new ArgumentOutOfRangeException(nameof(endMinuteExclusive));
+            var from = DateTimeOffset.FromUnixTimeSeconds(firstMinute * 60).UtcDateTime;
+            var to = DateTimeOffset.FromUnixTimeSeconds(endMinuteExclusive * 60).UtcDateTime;
+            var rows = new List<object>();
+            lock (_gate)
+            {
+                for (int i = 0; i < _count; i++)
+                {
+                    var sample = _samples[(_next - _count + i + Capacity) % Capacity];
+                    if (sample.TimestampUtc < from || sample.TimestampUtc >= to) continue;
+                    rows.Add(new
+                    {
+                        timestampUtc = sample.TimestampUtc, cpuPercent = sample.CpuPercent,
+                        workingSetBytes = sample.WorkingSetBytes, managedHeapBytes = sample.ManagedHeapBytes,
+                        cgroupCpuPercent = sample.CgroupCpuPercent, cgroupMemoryBytes = sample.CgroupMemoryBytes,
+                        cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes, cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores
+                    });
+                }
+            }
+            return rows;
+        }
+
         /// <summary>Returns process resource history and sampled lifetime peaks.</summary>
         public object Snapshot(int minutes)
         {
