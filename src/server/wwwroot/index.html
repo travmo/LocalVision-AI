@@ -21,7 +21,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=5"></script>
+    <script defer src="assets/telemetry.js?v=6"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -255,6 +255,17 @@
                                 <h6>Performance alerts</h6>
                                 <p class="small text-muted mb-2">Latency and failures are evaluated for the selected series. Memory indicators use available cgroup samples. These are advisory thresholds, not a diagnosis or an automatic restart trigger.</p>
                                 <div id="performance-indicators" class="small" aria-live="polite">Collecting sufficient samples to evaluate trends.</div>
+                            </div>
+                            <div class="border rounded p-3 mb-4">
+                                <h6>Worker memory trend analysis</h6>
+                                <p class="small text-muted mb-2">Rolling seven-day analysis of each current worker identity, independent of the selected graph window. Excludes the first two hours of worker uptime. Advisories require at least three days of adequately covered history and indicate sustained growth, not a confirmed leak. Baseline and recent values are six-hour median estimates, not instantaneous RSS. Refreshes at most every five minutes after a successful query.</p>
+                                <div class="small text-muted mb-2" id="performance-trends-status" aria-live="polite">Collecting memory trend history.</div>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead><tr><th>Module</th><th>PID</th><th>Baseline</th><th>Recent</th><th>Growth rate</th><th>Change</th><th>Covered hours</th><th>Assessment</th></tr></thead>
+                                        <tbody id="performance-trends"></tbody>
+                                    </table>
+                                </div>
                             </div>
                             <h5>Statistics since startup</h5>
                             <div class="table-responsive">

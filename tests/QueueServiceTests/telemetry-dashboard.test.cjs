@@ -40,7 +40,7 @@ function fixture(options = {}) {
         setInterval:(fn, interval)=>{if (interval === 15000) overviewPoll=fn; else poll=fn;},
         fetch:async url=>{
             calls.push(url);
-            const data = url.includes("/archive?") ? (options.archive || {capturedUtc, intervalSeconds:60, series:[], latency:[], resources:[]}) : url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
+            const data = url.endsWith("/memory-trends") ? (options.trends || {capturedUtc, incomplete:false, workers:[]}) : url.includes("/archive?") ? (options.archive || {capturedUtc, intervalSeconds:60, series:[], latency:[], resources:[]}) : url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
                 url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:options.resources || [resource]} :
                 {visionTotals:options.totals || {requests:12345,successes:12344,failures:1,meanMs:94.5},series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
             return {ok:!fail, status:503, json:async()=>data};
@@ -54,7 +54,7 @@ function fixture(options = {}) {
 test("visible refresh renders statistics, quota and charts", async () => {
     const f = fixture();
     await f.refresh();
-    assert.equal(f.calls.length, 4);
+    assert.equal(f.calls.length, 5);
     assert.match(f.calls[3], /series=IPcam-general&minutes=60/);
     assert.equal(f.byId("performance-cpu").textContent, "80%");
     assert.match(f.byId("performance-quota").textContent, /20% of 4-core quota/);
@@ -227,4 +227,20 @@ test("30 day window keeps live queries bounded and displays archive resolution",
     assert.ok(f.calls.some(u=>u.includes("/archive?minutes=43200")));
     assert.ok(f.calls.some(u=>u.includes("/resources?minutes=1440")));
     assert.match(f.byId("performance-history-resolution").textContent,/Historical interval: 60 min/);
+});
+
+test("memory trends distinguish insufficient history and growth advisories", async () => {
+    const f = fixture({trends:{capturedUtc:stamp(0),incomplete:false,workers:[
+        {moduleId:"YOLO",pid:45,baselineBytes:null,recentBytes:null,mibPerDay:null,changePercent:null,coveredHours:0,state:"insufficient-data"},
+        {moduleId:"other",pid:46,baselineBytes:536870912,recentBytes:805306368,mibPerDay:64,changePercent:50,coveredHours:96,state:"growth-advisory"}
+    ]}});
+    await f.refresh();
+    const rows = f.byId("performance-trends").children;
+    assert.equal(rows.length,2);
+    assert.equal(rows[0].children[4].textContent,"—");
+    assert.equal(rows[0].children[7].textContent,"Insufficient data");
+    assert.equal(rows[1].children[4].textContent,"+64 MiB/day");
+    assert.equal(rows[1].children[7].textContent,"Sustained growth advisory");
+    await f.refresh();
+    assert.equal(f.calls.filter(u=>u.endsWith("/memory-trends")).length,1);
 });

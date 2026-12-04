@@ -245,6 +245,48 @@
         return points.sort((a,b)=>Date.parse(a[field])-Date.parse(b[field]));
     }
 
+    // Limit historical analysis reads to once every five minutes per visible dashboard.
+    let trendFetchedAt = 0;
+    async function refreshMemoryTrends() {
+        if (Date.now() - trendFetchedAt < 300000) return;
+        trendFetchedAt = Date.now();
+        const status = byId("performance-trends-status");
+        const body = byId("performance-trends");
+        try {
+            const data = await get("/memory-trends");
+            if (!visible()) { trendFetchedAt = 0; return; }
+            if (!Array.isArray(data.workers)) throw new Error("Invalid memory trends");
+            body.replaceChildren();
+            const states = {
+                "insufficient-data":"Insufficient data",
+                "observing":"Observing",
+                "no-threshold-exceeded":"No threshold exceeded",
+                "growth-advisory":"Sustained growth advisory"
+            };
+            for (const worker of data.workers) {
+                const row = document.createElement("tr");
+                const state = data.incomplete && worker.state === "no-threshold-exceeded"
+                    ? "Archive incomplete" : states[worker.state] || "Unavailable";
+                const mib = n => Number.isFinite(n) ? number(n/1048576) + " MiB" : "—";
+                const signed = (n, suffix) => Number.isFinite(n) ? (n>0?"+":"") + number(n) + suffix : "—";
+                for (const value of [worker.moduleId, worker.pid, mib(worker.baselineBytes), mib(worker.recentBytes),
+                    signed(worker.mibPerDay," MiB/day"), signed(worker.changePercent,"%"), number(worker.coveredHours),
+                    state]) {
+                    const cell = document.createElement("td");
+                    cell.textContent = value == null ? "—" : String(value);
+                    row.append(cell);
+                }
+                body.append(row);
+            }
+            status.textContent = (data.workers.length ? "Updated " + new Date(data.capturedUtc).toLocaleString()
+                : "No current worker measurements available.") + (data.incomplete ? " Archive incomplete; advisories may be unavailable." : "");
+        } catch {
+            status.textContent = "Memory trends unavailable; displayed values may be stale.";
+            // Retry on the next normal refresh rather than retaining a failed query for five minutes.
+            trendFetchedAt = 0;
+        }
+    }
+
     async function refresh() {
         if (!visible()) return;
         if (busy) { refreshPending = true; return; }
@@ -301,6 +343,7 @@
                 {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/1073741824:null}
             ], " GiB", interval);
             status.textContent = "Updated " + new Date().toLocaleTimeString();
+            await refreshMemoryTrends();
         } catch (error) {
             status.textContent = "Telemetry unavailable; displayed values may be stale.";
         } finally {
