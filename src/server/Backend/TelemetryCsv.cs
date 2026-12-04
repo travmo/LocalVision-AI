@@ -17,6 +17,7 @@ namespace CodeProject.AI.Server.Backend
             "cgroupCpuPercent", "cgroupMemoryBytes", "cgroupMemoryLimitBytes", "cgroupCpuQuotaCores",
             "workerWorkingSetBytes", "workerCpuPercent" };
 
+        /// <summary>Creates a bounded export writer for the requested telemetry type.</summary>
         public TelemetryCsv(string kind, string? series)
         {
             _kind = kind;
@@ -31,6 +32,7 @@ namespace CodeProject.AI.Server.Backend
         }
 
         // Protect untrusted text from spreadsheet formula interpretation, and quote CSV delimiters.
+        /// <summary>Quotes text fields and protects against spreadsheet formula interpretation.</summary>
         public static string Escape(string value)
         {
             if (value.Length > 0 && ("=+-@\t\r\n".IndexOf(value[0]) >= 0 ||
@@ -58,6 +60,7 @@ namespace CodeProject.AI.Server.Backend
             _output.Append(line).Append("\r\n");
         }
 
+        /// <summary>Adds one original telemetry row from the archive or live session.</summary>
         public void Add(JsonElement row, string source)
         {
             if (_kind == "inference")
@@ -89,6 +92,7 @@ namespace CodeProject.AI.Server.Backend
             }
         }
 
+        /// <summary>Returns the completed CSV encoded as UTF-8.</summary>
         public byte[] ToBytes() => Encoding.UTF8.GetBytes(_output.ToString());
     }
 }
