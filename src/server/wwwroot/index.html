@@ -19,7 +19,7 @@
     <link id="bootstrapCss" rel="stylesheet" type="text/css" href="assets/bootstrap-dark.min.css">
     <link rel="stylesheet" type="text/css" href="assets/server.css?v=2.9.3">
 
-    <script type="text/javascript" src="assets/server.js?v=2.9.3"></script>
+    <script type="text/javascript" src="assets/server.js?v=2.9.5"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
     <script defer src="assets/telemetry.js?v=7"></script>
     <script type="text/javascript">
@@ -30,15 +30,18 @@
 
         setServerStatus("Searching", "light", "Searching for Server");
 
-        getVersion();
-        getDownloadableModules()
-
-        setInterval(ping, pingFrequencySec * 1000);
-        setInterval(getLogs, logFrequencyMs);
-        setInterval(getModulesStatuses, updateStatusFreqSec * 1000);
-        setInterval(getSystemStatus, updateStatusFreqSec * 1000);
-        setInterval(getDownloadableModules, updateStatusFreqSec * 1000);
-        setInterval(getMeshStatus, updateStatusFreqSec * 1000);
+        const probe = startDashboardPoll(dashboardPing, pingFrequencySec * 1000);
+        const modules = startDashboardPoll(getModulesStatuses, updateStatusFreqSec * 1000);
+        const system = startDashboardPoll(getSystemStatus, updateStatusFreqSec * 1000);
+        startDashboardPoll(getLogs, logFrequencyMs);
+        startDashboardPoll(getDownloadableModules, updateStatusFreqSec * 1000);
+        startDashboardPoll(getMeshStatus, updateStatusFreqSec * 1000);
+        const version = startDashboardPoll(getVersion, 60000);
+        const reconnect = () => {
+            if (!document.hidden) { void probe(); void modules(); void system(); void version(); }
+        };
+        window.addEventListener("online", reconnect);
+        document.addEventListener("visibilitychange", reconnect);
 
         setInterval(purgeMarkerIndices, 5000);
 

@@ -244,3 +244,49 @@ test("memory trends distinguish insufficient history and growth advisories", asy
     await f.refresh();
     assert.equal(f.calls.filter(u=>u.endsWith("/memory-trends")).length,1);
 });
+
+test("dashboard begins health and module polling immediately", () => {
+    assert.match(html, /startDashboardPoll\(dashboardPing, pingFrequencySec \* 1000\)/);
+    assert.match(html, /startDashboardPoll\(getModulesStatuses, updateStatusFreqSec \* 1000\)/);
+    assert.doesNotMatch(html, /setInterval\(ping,/);
+});
+test("dashboard health probes bypass legacy backoff and require repeated failures", async () => {
+    const source = fs.readFileSync(path.join(webroot,"assets/server.js"),"utf8");
+    const status = {innerHTML:""};
+    const responses = [false,false,true];
+    let calls = 0;
+    const ctx = vm.createContext({
+        window:{location:{protocol:"http:",hostname:"localhost",port:"32168"}},
+        document:{body:{classList:{contains:()=>true}},getElementById:id=>id==="serverStatus"?status:null},
+        AbortController, setTimeout, clearTimeout, console,
+        fetch:async()=>({ok:true,json:async()=>({success:responses[calls++],hostname:"local"})})
+    });
+    vm.runInContext(source,ctx);
+    vm.runInContext("_fetchErrorDelaySec=15; _delayFetchCallUntil=new Date(Date.now()+15000)",ctx);
+    await vm.runInContext("dashboardPing()",ctx);
+    assert.match(status.innerHTML,/Connecting/);
+    await vm.runInContext("dashboardPing()",ctx);
+    assert.match(status.innerHTML,/Offline/);
+    await vm.runInContext("dashboardPing()",ctx);
+    assert.match(status.innerHTML,/Online/);
+    assert.equal(calls,3);
+});
+test("dashboard polling avoids overlap and skips hidden pages", async () => {
+    const source = fs.readFileSync(path.join(webroot,"assets/server.js"),"utf8");
+    let tick, finish, calls=0;
+    const ctx = vm.createContext({
+        window:{location:{protocol:"http:",hostname:"localhost",port:"32168"}},
+        document:{hidden:false},console,setInterval:fn=>{tick=fn;},
+        task:()=>{calls++;return new Promise(resolve=>{finish=resolve;});}
+    });
+    vm.runInContext(source,ctx);
+    vm.runInContext("startDashboardPoll(task,5000)",ctx);
+    assert.equal(calls,1);
+    await tick();
+    assert.equal(calls,1);
+    finish();
+    await Promise.resolve(); await Promise.resolve();
+    ctx.document.hidden=true;
+    await tick();
+    assert.equal(calls,1);
+});

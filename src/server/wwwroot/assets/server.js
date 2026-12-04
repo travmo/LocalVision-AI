@@ -243,9 +243,10 @@ function compareVersion(version1, version2) {
  * Makes a GET call to the status API of the server
  * @param path - the path to call
  */
-async function makeGET(path) {
+async function makeGET(path, options = {}) {
 
-    if (isFetchDelayInEffect())
+    const independent = options.independent || document.body?.classList?.contains('dashboard');
+    if (!independent && isFetchDelayInEffect())
         return;
 
     let urlElm = document.getElementById('serviceUrl');
@@ -256,6 +257,7 @@ async function makeGET(path) {
     if (document.getElementById("serviceTimeoutSecTxt"))
         timeoutSecs = parseInt(document.getElementById("serviceTimeoutSecTxt").value);
 
+    if (Number.isFinite(options.timeoutSecs)) timeoutSecs = options.timeoutSecs;
     let timeoutId;
     try {
         const controller = new AbortController()
@@ -273,7 +275,7 @@ async function makeGET(path) {
 
         if (response) {
             clearTimeout(timeoutId);
-            clearFetchError();
+            if (!independent) clearFetchError();
         }
 
         let data;
@@ -294,7 +296,8 @@ async function makeGET(path) {
     {
         if (timeoutId)
             clearTimeout(timeoutId);
-        setFetchError();
+        if (!independent) setFetchError();
+        showCommunication(false);
 
         let data;
         if (error.name === 'AbortError')
@@ -324,6 +327,46 @@ async function ping() {
         setFetchError();
         showError("Offline", "Cannot connect to Server")
     }
+}
+
+// Dashboard connection status is owned by its health probe, not ancillary polling.
+let dashboardPingPending = false;
+let dashboardPingFailures = 0;
+async function dashboardPing() {
+    if (dashboardPingPending) return;
+    dashboardPingPending = true;
+    try {
+        const data = await makeGET("server/status/ping", {independent:true, timeoutSecs:4});
+        if (data && data.success === true) {
+            dashboardPingFailures = 0;
+            _serverIsOnline = true;
+            clearFetchError();
+            setServerStatus("Online", "success", "Server is currently online");
+            setServerHostname(data.hostname);
+        } else {
+            dashboardPingFailures++;
+            _serverIsOnline = false;
+            if (dashboardPingFailures >= 2)
+                setServerStatus("Offline", "danger", "Two consecutive health probes failed");
+            else
+                setServerStatus("Connecting", "warning", "Health probe failed; retrying");
+        }
+    } finally { dashboardPingPending = false; }
+}
+
+// Prevent slow endpoints from accumulating overlapping requests.
+function startDashboardPoll(task, interval, immediate = true) {
+    let pending = false;
+    const run = async () => {
+        if (pending || document.hidden) return;
+        pending = true;
+        try { await task(); }
+        catch (error) { console.warn("Dashboard polling failed", error); }
+        finally { pending = false; }
+    };
+    if (immediate) void run();
+    setInterval(run, interval);
+    return run;
 }
 
 /**
