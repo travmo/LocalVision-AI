@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
-    if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/develop'
+    if: github.repository == 'travmo/LocalVision-AI' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -44,6 +44,11 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v5
+      - name: Prevent publication until release protection is approved
+        if: inputs.publish == true
+        run: |
+          echo "Publication is disabled until repository release approval protections are configured and reviewed."
+          exit 1
       - name: Verify candidate without publishing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
