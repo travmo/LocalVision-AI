@@ -22,6 +22,22 @@ jobs:
         run: dotnet build src/server/Server.csproj -c Release
       - name: Build YOLOv5 .NET for CPU
         run: dotnet build modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU
+      - name: Independently audit resolved NuGet dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p nuget-audit
+          for component in server module; do
+            if [ "$component" = server ]; then project=src/server/Server.csproj; else project=modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj; fi
+            dotnet package list --project "$project" --no-restore --include-transitive --format json --output-version 1 > "nuget-audit/$component-packages.json"
+            dotnet package list --project "$project" --no-restore --include-transitive --vulnerable --source https://api.nuget.org/v3/index.json --format json --output-version 1 > "nuget-audit/$component-advisories.json"
+          done
+      - name: Retain resolved NuGet audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: localvision-nuget-${{ github.sha }}
+          path: nuget-audit/
+          if-no-files-found: error
+          retention-days: 30
       - name: SDK regression tests
         run: dotnet test tests/CodeProject.AI.SDK.Tests/CodeProject.AI.SDK.Tests.csproj -c Release
       - name: All queue and telemetry tests
@@ -272,6 +288,23 @@ jobs:
               f.write(summary)
           print(summary)
           PY
+      - name: Download exact image dependency inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: localvision-dependencies-${{ github.sha }}
+          path: dependency-inventory
+      - name: Download independent NuGet audit
+        uses: actions/download-artifact@v4
+        with:
+          name: localvision-nuget-${{ github.sha }}
+          path: nuget-audit
+      - uses: actions/checkout@v5
+        with:
+          path: audit-source
+          persist-credentials: false
+      - name: Cross-check NuGet audit coverage against image
+        run: |
+          python3 audit-source/devops/utils/compare_nuget_inventory.py dependency-inventory nuget-audit security-report/nuget-summary.md
       - name: Retain vulnerability findings
         if: always()
         uses: actions/upload-artifact@v4
