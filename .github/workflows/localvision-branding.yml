@@ -138,6 +138,15 @@ jobs:
           docker pull "$baseline"
           test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$baseline")" = "1004490dd2c673b3fcb7ca6849a387d9beb8e502"
           bash devops/utils/test_docker_install.sh localvision-preview:candidate "$baseline"
+      - name: Inventory exact candidate runtime dependencies
+        run: bash devops/utils/inventory_docker.sh localvision-preview:candidate dependency-inventory
+      - name: Retain candidate dependency inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: localvision-dependencies-${{ github.sha }}
+          path: dependency-inventory/
+          if-no-files-found: error
+          retention-days: 30
       - name: Export validated preview image
         run: |
           set -euo pipefail
