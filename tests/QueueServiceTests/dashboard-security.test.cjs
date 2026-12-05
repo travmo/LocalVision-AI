@@ -5,7 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../../src/server/wwwroot/assets/dashboard.js"), "utf8");
 function context(extra={}) {
-    const ctx = vm.createContext({URL, console, ...extra});
+    // Register browser startup handlers without running them in the unit-test VM.
+    const ctx = vm.createContext({URL, console, window: {addEventListener() {}}, ...extra});
     vm.runInContext(source, ctx);
     return ctx;
 }
