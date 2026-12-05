@@ -51,3 +51,7 @@ Manual release validation additionally runs the full cross-version rollback test
 ## Security evidence
 
 Before beta or stable promotion, review the exact candidate's vulnerability inventory artifact, including high/critical and unfixed findings, scanner coverage, dependency notices and any documented exceptions. Routine nightlies remain available for testing while findings are triaged; the separate scanner job is report-only for vulnerabilities, and scanner execution errors fail the workflow after candidate publication. Publication protections remain locked. A successful scan does not substitute for manual security and distribution review.
+
+### Enforced security evidence gate
+
+The promotion helper now rejects candidate runs unless the telemetry, candidate and security-inventory jobs all passed and nonempty, unexpired dependency, NuGet and security artifacts exist for the requested revision. This prevents older green CI runs predating the security checks from qualifying. The gate verifies presence and job completion, not reviewer sign-off or artifact contents; manual review of findings and exact-image identity remains required. Expired evidence requires a fresh validated candidate. Publication remains explicitly locked, and exact-digest rollback validation remains mandatory.

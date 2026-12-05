@@ -47,6 +47,20 @@ def sha(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def validated_run(run, revision, jobs, artifacts):
+    """Reject historic or incomplete candidate runs, even if overall CI was green."""
+    if (run.get("head_sha") != revision or run.get("head_branch") != "develop"
+            or run.get("conclusion") != "success" or run.get("event") != "push"):
+        return False
+    required_jobs = {"telemetry", "candidate", "security-inventory"}
+    passed_jobs = {j.get("name") for j in jobs if j.get("conclusion") == "success"}
+    required_artifacts = {"localvision-" + name + "-" + revision
+                          for name in ("dependencies", "nuget", "security")}
+    retained = {a.get("name") for a in artifacts
+                if not a.get("expired", True) and a.get("size_in_bytes", 0) > 0}
+    return required_jobs <= passed_jobs and required_artifacts <= retained
+
+
 def main():
     channel, revision, digest, version = (os.environ[k] for k in
                                          ("CHANNEL", "REVISION", "DIGEST", "VERSION"))
@@ -61,9 +75,21 @@ def main():
                                     "status": "success", "event": "push", "per_page": 100})
     raw, _ = request(f"https://api.github.com/repos/{REPO}/actions/workflows/localvision-branding.yml/runs?{params}", github)
     runs = json.loads(raw)["workflow_runs"]
-    if not any(r["head_sha"] == revision and r["head_branch"] == "develop"
-               and r["conclusion"] == "success" and r["event"] == "push" for r in runs):
-        raise RuntimeError("No successful develop candidate validation for revision")
+    verified = False
+    for run in runs:
+        if (run.get("head_sha") != revision or run.get("head_branch") != "develop"
+                or run.get("conclusion") != "success" or run.get("event") != "push"):
+            continue
+        run_id = run["id"]
+        jobs_raw, _ = request(f"https://api.github.com/repos/{REPO}/actions/runs/{run_id}/attempts/{run['run_attempt']}/jobs?per_page=100", github)
+        artifacts_raw, _ = request(f"https://api.github.com/repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100", github)
+        if validated_run(run, revision, json.loads(jobs_raw)["jobs"],
+                         json.loads(artifacts_raw)["artifacts"]):
+            verified = True
+            print(f"Verified candidate security evidence is retained in workflow {run_id}")
+            break
+    if not verified:
+        raise RuntimeError("No successful develop candidate with retained dependency and security evidence")
     scope = "pull,push" if publish else "pull"
     auth = base64.b64encode((os.environ["GITHUB_ACTOR"] + ":" + token).encode()).decode()
     query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{IMAGE}:{scope}"})

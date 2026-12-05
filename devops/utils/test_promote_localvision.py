@@ -18,6 +18,22 @@ class PromotionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 promotion.valid_inputs(channel, rev, digest, version)
 
+    def test_release_evidence_gate(self):
+        revision = "a" * 40
+        run = dict(head_sha=revision, head_branch="develop", conclusion="success", event="push")
+        jobs = [dict(name=n, conclusion="success")
+                for n in ("telemetry", "candidate", "security-inventory")]
+        artifacts = [dict(name="localvision-" + n + "-" + revision, expired=False, size_in_bytes=12)
+                     for n in ("dependencies", "nuget", "security")]
+        self.assertTrue(promotion.validated_run(run, revision, jobs, artifacts))
+        self.assertFalse(promotion.validated_run(run, revision, jobs[:-1], artifacts))
+        self.assertFalse(promotion.validated_run(run, revision, jobs, artifacts[:-1]))
+        self.assertFalse(promotion.validated_run(run, revision, jobs, artifacts[:-1] + [
+            dict(artifacts[-1], expired=True)]))
+        self.assertFalse(promotion.validated_run(run, revision, jobs[:-1] + [
+            dict(jobs[-1], conclusion="skipped")], artifacts))
+        self.assertFalse(promotion.validated_run(dict(run, head_sha="b" * 40), revision, jobs, artifacts))
+
     def test_digest(self):
         self.assertEqual(promotion.sha(b"abc"),
                          "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
