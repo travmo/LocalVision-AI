@@ -159,27 +159,7 @@ namespace CodeProject.AI.Server.Utilities
             try
             {
                 using ZipArchive archive = ZipFile.OpenRead(archivePath);
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                {
-                    // Directory?
-                    if (string.IsNullOrEmpty(entry?.Name))
-                        continue;
-
-                    string entryFilepath = Text.FixSlashes(entry.FullName);
-                    string dirPath = extractDirectory + Path.DirectorySeparatorChar
-                                   + Path.GetDirectoryName(entryFilepath);
-
-                    if (!Directory.Exists(dirPath))
-                        Directory.CreateDirectory(dirPath);
-
-                    string extractPath = extractDirectory + Path.DirectorySeparatorChar
-                                       + entryFilepath;
-
-                    entry.ExtractToFile(extractPath, true);
-
-                    pathsOfFilesExtracted ??= new Collection<string>();
-                    pathsOfFilesExtracted.Add(extractPath);
-                }
+                pathsOfFilesExtracted = Security.PackageArchiveSafety.Extract(archive, extractDirectory);
             }
             catch (Exception e)
             {

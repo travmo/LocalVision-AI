@@ -74,29 +74,34 @@ namespace CodeProject.AI.Server.Controllers
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<ServerResponse> UploadModule()
         {
-            try // if there are no Form values, then Request.Form throws.
+            string? downloadDirPath = null;
+            if (string.IsNullOrWhiteSpace(_moduleOptions.InstallPassword))
+                return new ServerErrorResponse("No security credentials have been set for module uploads. Not proceeding.");
+            try
             {
-                IFormCollection form = Request.Form;
-                
-                if (string.IsNullOrWhiteSpace(_moduleOptions.InstallPassword))
-                    return new ServerErrorResponse("No security credentials have been set for module uploads. Not proceeding.");
+                if (!Request.HasFormContentType)
+                    return new ServerErrorResponse("Expected a module upload form.");
+                IFormCollection form = await Request.ReadFormAsync(HttpContext.RequestAborted);
 
                 // Add any form files
                 var uploadedFile = form.Files.FirstOrDefault();
-                if (uploadedFile is null || uploadedFile.Length == 0)
+                if (form.Files.Count != 1 || uploadedFile is null || uploadedFile.Length == 0)
                     return new ServerErrorResponse("No file was uploaded");
 
-                string? password = form["install-pwd"][0];
-                if (password is null || password != _moduleOptions.InstallPassword)
+                var passwords = form["install-pwd"];
+                string? password = passwords.Count == 1 ? passwords[0] : null;
+                if (password is null || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(password)),
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(_moduleOptions.InstallPassword!))))
                     return new ServerErrorResponse("The supplied module upload password was incorrect. Not proceeding.");
 
                 string tempName        = Guid.NewGuid().ToString();
-                string downloadDirPath = _moduleSettings.DownloadedModulePackagesDirPath 
+                downloadDirPath = _moduleSettings.DownloadedModulePackagesDirPath 
                                        + Path.DirectorySeparatorChar + tempName + ".zip";
 
-                using (Stream fileStream = new FileStream(downloadDirPath, FileMode.Create, FileAccess.Write))
+                using (Stream fileStream = new FileStream(downloadDirPath, FileMode.CreateNew, FileAccess.Write))
                 {
-                    await uploadedFile.CopyToAsync(fileStream).ConfigureAwait(false);
+                    await uploadedFile.CopyToAsync(fileStream, HttpContext.RequestAborted).ConfigureAwait(false);
                     fileStream.Close();
                 }
 
@@ -107,8 +112,17 @@ namespace CodeProject.AI.Server.Controllers
             }
             catch (Exception ex)
             {
-                return new ServerErrorResponse("Unable to upload and install module: " + ex.Message);
-                // nothing to do here, just no Form available
+                _logger.LogWarning("Module upload failed: {ExceptionType}", ex.GetType().Name);
+                return new ServerErrorResponse("Unable to upload and install module.");
+            }
+            finally
+            {
+                if (downloadDirPath is not null)
+                {
+                    try { File.Delete(downloadDirPath); }
+                    catch (IOException) { _logger.LogWarning("Unable to remove temporary module upload."); }
+                    catch (UnauthorizedAccessException) { _logger.LogWarning("Unable to remove temporary module upload."); }
+                }
             }
         }
 

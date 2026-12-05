@@ -618,7 +618,7 @@ namespace CodeProject.AI.Server.Modules
                 return (false, $"Unable to load module configuration from '{installPackagePath}'");
             }
 
-            if (string.IsNullOrWhiteSpace(moduleIdFromSettingsFile))
+            if (!Security.PackageArchiveSafety.IsSafeModuleId(moduleIdFromSettingsFile))
             {
                 if (isUploadedModule && SystemInfo.RuntimeEnvironment != RuntimeEnvironment.Development)
                     DeletePackageDirectory(moduleDirPath);
