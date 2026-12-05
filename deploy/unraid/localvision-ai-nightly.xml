@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Container version="2">
+  <Name>LocalVision-AI-Nightly</Name>
+  <Repository>ghcr.io/travmo/localvision-ai:nightly</Repository>
+  <Registry>https://github.com/users/travmo/packages/container/package/localvision-ai</Registry>
+  <Project>https://github.com/travmo/LocalVision-AI</Project>
+  <Support>https://github.com/travmo/LocalVision-AI/issues</Support>
+  <Overview>Experimental nightly build for testing only. May change without notice. CPU-only Linux x86-64 local inference server based on CodeProject.AI. Bring compatible ONNX models; no model weights are bundled. Keep on a trusted LAN; do not expose to the internet.</Overview>
+  <Category>Tools:Utilities</Category>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]:[PORT:32168]/</WebUI>
+  <ExtraParams>--cpus=2 --memory=4g --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777</ExtraParams>
+  <PostArgs/>
+  <TemplateURL>https://raw.githubusercontent.com/travmo/LocalVision-AI/develop/deploy/unraid/localvision-ai-nightly.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/travmo/LocalVision-AI/a3a3597d2a5618751904c3d790b555ee8affdd71/src/server/wwwroot/assets/localvision-mark.png</Icon>
+  <Beta>True</Beta>
+  <License>SSPL-1.0</License>
+  <Config Name="WebUI and API port" Target="32168" Default="32169" Mode="tcp" Description="Host port for dashboard and API. Use a free host port. Container API always listens on port 32168." Type="Port" Display="always" Required="true" Mask="false">32169</Config>
+  <Config Name="Server configuration" Target="/etc/codeproject/ai" Default="/mnt/user/appdata/LocalVision-AI-Nightly/data" Mode="rw" Description="Independent persistent configuration. Do not reuse an active server's configuration." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-Nightly/data</Config>
+  <Config Name="Installed modules" Target="/app/modules" Default="/mnt/user/appdata/LocalVision-AI-Nightly/modules" Mode="rw" Description="Independent module storage." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-Nightly/modules</Config>
+  <Config Name="Custom ONNX models" Target="/app/preinstalled-modules/ObjectDetectionYOLOv5Net/custom-models" Default="/mnt/user/appdata/LocalVision-AI-Nightly/custom-models" Mode="ro" Description="Read-only directory of compatible ONNX models. Select an existing directory or populate a dedicated directory before testing inference." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-Nightly/custom-models</Config>
+  <Config Name="ASP.NET temporary directory" Target="ASPNETCORE_TEMP" Default="/tmp" Mode="" Description="Use the RAM-backed temporary filesystem." Type="Variable" Display="advanced" Required="true" Mask="false">/tmp</Config>
+</Container>
