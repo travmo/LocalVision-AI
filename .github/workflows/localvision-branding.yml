@@ -127,6 +127,17 @@ jobs:
           PY
       - name: Test fresh bind mounts and container replacement
         run: bash devops/utils/test_docker_install.sh localvision-preview:candidate
+      - name: Test cross-version upgrade and rollback
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          baseline="ghcr.io/travmo/localvision-ai@sha256:bfe2cff4721fc5627ab8e0be98e0a929216977c200ea79c23eb1cfd241a73c51"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker pull "$baseline"
+          test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$baseline")" = "1004490dd2c673b3fcb7ca6849a387d9beb8e502"
+          bash devops/utils/test_docker_install.sh localvision-preview:candidate "$baseline"
       - name: Export validated preview image
         run: |
           set -euo pipefail

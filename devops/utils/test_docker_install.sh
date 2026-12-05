@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Isolated runner-only integration test. Never invoke against production paths.
 set -euo pipefail
-image=${1:?candidate image required}
+candidate=${1:?candidate image required}
+baseline=${2:-}
+image=${baseline:-$candidate}
+if [ -n "$baseline" ]; then
+    test "$(docker image inspect -f '{{.Id}}' "$baseline")" != "$(docker image inspect -f '{{.Id}}' "$candidate")"
+fi
 root=$(mktemp -d)
 name="lv-install-test-$$"
 base=http://127.0.0.1:32175
@@ -39,6 +44,7 @@ sample() {
     return 1
 }
 check_mounts() {
+    test "$(docker inspect -f '{{.Image}}' "$name")" = "$(docker image inspect -f '{{.Id}}' "$image")"
     docker inspect "$name" > "$root/inspect.json"
     python3 - "$root/inspect.json" <<'PY'
 import json,sys
@@ -69,6 +75,10 @@ assert any(json.loads(p.read_text())["resources"] for p in files)
 (root/"original-hashes.json").write_text(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files}))
 PY
 docker rm "$name"
+if [ -n "$baseline" ]; then
+    sudo tar -C "$root" -cf "$root/pre-upgrade.tar" data modules
+    image="$candidate"
+fi
 start
 check_mounts
 sample
@@ -86,3 +96,28 @@ sessions={json.loads(p.read_text())["sessionId"] for p in files}
 assert len(sessions)>=2, "Expected separate sessions after recreation"
 print("Fresh installation and same-image replacement preserved telemetry across",len(sessions),"sessions.")
 PY
+
+if [ -n "$baseline" ]; then
+    # Test the documented restore-based rollback. Preserve upgraded storage separately.
+    docker rm "$name"
+    sudo mv "$root/data" "$root/upgraded-data"
+    sudo mv "$root/modules" "$root/upgraded-modules"
+    sudo tar -C "$root" -xf "$root/pre-upgrade.tar"
+    image="$baseline"
+    start
+    check_mounts
+    sample
+    docker stop --time 45 "$name"
+    sudo python3 - "$root" <<'PY'
+import hashlib,json,sys
+from pathlib import Path
+root=Path(sys.argv[1])
+original=json.loads((root/"original-hashes.json").read_text())
+for folder in ("data", "upgraded-data"):
+    archive=root/folder/"telemetry-archive-v1"
+    for name,digest in original.items():
+        assert hashlib.sha256((archive/name).read_bytes()).hexdigest()==digest
+    assert len({json.loads(p.read_text())["sessionId"] for p in archive.glob("*.json")})>=2
+print("Cross-version upgrade and restore-based rollback preserved original archive bytes.")
+PY
+fi
