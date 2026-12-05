@@ -149,6 +149,8 @@ jobs:
             sleep 2
           done
           test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' localvision-preview-test)" = "true false 0"
+      - name: Verify Blue Iris-compatible API contract
+        run: python3 devops/utils/test_blueiris_contract.py --url http://127.0.0.1:32169
       - name: Verify telemetry archive survives container shutdown
         run: |
           set -euo pipefail
