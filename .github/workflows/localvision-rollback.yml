@@ -1,0 +1,29 @@
+name: LocalVision scheduled rollback validation
+on:
+  schedule:
+    - cron: '31 11 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: localvision-scheduled-rollback
+  cancel-in-progress: false
+jobs:
+  rollback:
+    if: github.repository == 'travmo/LocalVision-AI' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate latest published nightly with pinned baseline
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker pull ghcr.io/travmo/localvision-ai:nightly
+          digest_ref=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' ghcr.io/travmo/localvision-ai:nightly | grep -E '^ghcr.io/travmo/localvision-ai@sha256:[0-9a-f]{64}$' | head -n 1)
+          revision=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$digest_ref")
+          bash devops/utils/test_release_rollback.sh "$digest_ref" "$revision"
