@@ -172,8 +172,12 @@ function parseSystemSummary(report) {
 }
 function renderSystemSummary(report) {
     const parsed=parseSystemSummary(report);
-    for (const key of Object.values(lvSystemFields))
-        document.getElementById("lv-system-"+key).textContent=parsed[key] || "Unavailable";
+    for (const key of Object.values(lvSystemFields)) {
+        const el=document.getElementById("lv-system-"+key);
+        const raw=parsed[key] || "Unavailable";
+        el.textContent=key==="cpu" ? raw.replace(/\(R\)|\(TM\)/g,"").replace(/\s*\(Intel\)$/,"") : raw;
+        if(key==="cpu") { el.dataset.fullValue=raw; el.title=raw; }
+    }
 }
 let lvResourcePending=false;
 async function refreshSystemResources() {
@@ -199,7 +203,7 @@ async function copySystemSummary() {
         "lv-system-cpu","lv-system-platform","lv-system-execution","lv-system-runtime","lv-system-ram","lv-system-quota","lv-system-limit","lv-system-gpu"];
     const text=fields.map(id=>{
         const el=document.getElementById(id);
-        return el.previousElementSibling.textContent+": "+el.textContent;
+        return el.previousElementSibling.textContent+": "+(el.dataset.fullValue || el.textContent);
     }).join("\n");
     const status=document.getElementById("lv-copy-status");
     try {
@@ -551,106 +555,63 @@ function getStatusDescClass(status) {
 // Mesh ========================================================================
 
 async function getMeshStatus() {
-    let data = await makeGET('server/mesh/summary');
-    if (data) {       
-        let meshStatus = document.getElementById('meshStatus');
-        if (meshStatus)
-            meshStatus.innerHTML = meshStatusSummary(data);
+    const data=await makeGET("server/mesh/summary");
+    const host=document.getElementById("meshStatus");
+    if(!host) return;
+    if(!data || !Array.isArray(data.serverInfos)) {
+        host.textContent="Mesh information unavailable.";
+        return;
+    }
+    host.replaceChildren();
+    const local=data.localServer;
+    const remotes=data.serverInfos.filter(server=>!server.isLocalServer);
+    const make=(tag,text,cls)=>{
+        const el=document.createElement(tag);
+        if(text!==undefined) el.textContent=String(text);
+        if(cls) el.className=cls;
+        return el;
     };
-}
-
-function meshStatusSummary(data) {
-    const indent = "    ";
-
-    let summary = "<b>Current Server mesh status</b>\n\n";
-
-    if (data.localServer)
-    {
-        summary += meshServerSummary(data.localServer, true);
-    }
-    else
-    {
-        summary += `${indent}Name:         localhost\n`;
-        summary += `${indent}Active:       ${activeStr(false)}\n`;
-        summary += `${indent}Broadcasting: ${activeStr(false)}\n`;
-        summary += `${indent}Monitoring:   ${activeStr(false)}\n`;
-    }
-
-    summary += "\n";
-    
-    let remoteServerCount = data.serverInfos?.length;
-    if (data.localServer && remoteServerCount)
-        remoteServerCount--;
-
-    summary += `Remote Servers in mesh: ${remoteServerCount}\n\n`;
-
-    let count = 0;
-    if (data.serverInfos)
-        for (let serverInfo of data.serverInfos) {
-            if (!serverInfo.isLocalServer) {
-                if (count > 0) summary += "\n";
-
-                summary += meshServerSummary(serverInfo, false);
-                count++;
-            }
+    const state=value=>value===true?"Yes":value===false?"No":"Not reported";
+    const fields=(parent,items)=>{
+        const dl=make("dl",undefined,"lv-system-fields");
+        for(const [label,value] of items) {
+            dl.append(make("dt",label),make("dd",value===null||value===undefined||value===""?"Not reported":value));
         }
-   
-    return summary;
-}
-
-function meshServerSummary(server, isLocal) {
-    const indent = "    ";
-
-    let maxPathLength = 0;
-    let totalRequests = 0;
-    for (let routeInfo of server.routeInfos) {
-        totalRequests += routeInfo.numberOfRequests;
-        if (routeInfo.route.length > maxPathLength) 
-            maxPathLength = routeInfo.route.length;
-    }
-
-    let summary = "";
-
-    // General info
-    summary += `${indent}<span class='fs-5 fs-bold text-info'>${server.status.hostname}</span>\n`;
-    summary += `${indent}Hostname:            ${server.callableHostname}\n`;
-    summary += `${indent}System:              ${server.status.systemDescription}\n`;
-    summary += `${indent}Platform:            ${server.status.platform}\n`;
-    if (server.allIPAddresses && server.allIPAddresses.length)
-        summary += `${indent}All Addresses:       ${server.allIPAddresses.join(", ")}\n`;
-    summary += `${indent}Active:              ${activeStr(server.isActive)}\n`;
-    summary += `${indent}Forwarding Requests: ${activeStr(server.status.allowRequestForwarding)}\n`;
-    summary += `${indent}Accepting Requests:  ${activeStr(server.status.allowRequestForwarding)}\n`;
-
-    // Routes (may be an empty list)
-    let hideRoutes = document.getElementById("showMeshRoutes") &&
-                     !document.getElementById("showMeshRoutes").checked;
-    let routePanelClasses = "route-panel " + (hideRoutes? "d-none" : "d-block");
-
-    if (server.status.knownHostnames) {
-        summary += `${indent}Visible Servers:\n<div class='${routePanelClasses}'>`;
-        for (let knownServer of server.status.knownHostnames)
-            summary += `${indent}${indent}${knownServer}\n`;
-        summary += "</div>";
-    }
-
-    summary += `${indent}Routes Available: (${totalRequests} processed)\n<div class='${routePanelClasses}'>`;
-    for (let routeInfo of server.routeInfos) {
-        let padding = maxPathLength + 4;
-
-        let processed = isLocal? "processed" : "requests forwarded";
-        let avgTime   = isLocal? "avg process time" : "avg round trip";
-
-        summary += `${indent}${indent}${routeInfo.route.padEnd(padding)}`;
-        summary += `${routeInfo.effectiveResponseTime}ms (${avgTime}), `;
-        summary += `${routeInfo.numberOfRequests} ${processed}`;
-        summary += "\n";
-    }
-    if (server.routeInfos)
-        summary = summary.slice(0, -1); // remove trailing newline
-    summary += "</div>";
-
-    return summary;
+        parent.append(dl);
+    };
+    const render=(server,isLocal)=>{
+        const card=make("section",undefined,"lv-mesh-server");
+        const status=server.status || {};
+        card.append(make("h3",isLocal?"Local server":status.hostname || server.callableHostname || "Remote server","h6"));
+        fields(card,[["Hostname",server.callableHostname],["System",status.systemDescription],["Platform",status.platform],
+            ["Addresses",Array.isArray(server.allIPAddresses)?server.allIPAddresses.join(", "):null],
+            ["Active",state(server.isActive)],["Broadcasting",state(status.isBroadcasting)],["Monitoring",state(status.isMonitoring)],
+            ["Forwarding requests",state(status.allowRequestForwarding)],["Accepting requests",state(status.acceptForwardedRequests)]]);
+        const routes=make("div",undefined,"route-panel "+(document.getElementById("showMeshRoutes")?.checked?"d-block":"d-none"));
+        const known=Array.isArray(status.knownHostnames)?status.knownHostnames:[];
+        if(known.length) {
+            routes.append(make("h4","Visible servers","h6"));
+            const list=make("ul"); for(const name of known) list.append(make("li",name)); routes.append(list);
+        }
+        routes.append(make("h4","Routes","h6"));
+        const entries=Array.isArray(server.routeInfos)?server.routeInfos:[];
+        if(!entries.length) routes.append(make("p","No routes reported.","small text-muted"));
+        for(const route of entries) {
+            const item=make("div",undefined,"lv-mesh-route");
+            item.append(make("strong",route.route || "Unnamed route"),
+                make("div",(Number.isFinite(route.effectiveResponseTime)?route.effectiveResponseTime+" ms":"Time unavailable")+" · "+
+                    (Number.isFinite(route.numberOfRequests)?route.numberOfRequests+" requests":"Request count unavailable"),"small text-muted"));
+            routes.append(item);
+        }
+        card.append(routes); host.append(card);
+    };
+    const overview=make("div",undefined,"lv-mesh-overview");
+    overview.append(make("strong",local ? (local.isActive?"Local mesh active":"Local mesh inactive") : "Local server not participating"),
+        make("div",remotes.length+" remote server"+(remotes.length===1?"":"s")+" reported","small text-muted"));
+    host.append(overview);
+    if(local) render(local,true);
+    for(const server of remotes) render(server,false);
+    if(!remotes.length) host.append(make("p","No remote servers reported.","small text-muted mt-3 mb-0"));
 }
 
 function toggleMeshRoutes(checkBox) {
@@ -887,10 +848,16 @@ var isModuleActionInProgress = false;
 async function getDownloadableModules() {
 
     let checkForUpdatesElm = document.getElementById(checkForUpdatesId);
-    if (checkForUpdatesElm && !checkForUpdatesElm.checked)
+    const catalogStatus=document.getElementById("lv-catalog-status");
+    if (checkForUpdatesElm && !checkForUpdatesElm.checked) {
+        if(catalogStatus) catalogStatus.textContent="Catalog refresh paused.";
         return;
+    }
 
     let data = await makeGET('module/list/?random=' + new Date().getTime());
+    if(catalogStatus) catalogStatus.textContent=Array.isArray(data?.modules)
+        ? (data.modules.length ? data.modules.length+" modules reported." : "No modules reported by the catalog.")
+        : "Catalog unavailable; previous entries may be stale.";
     if (data && data.modules) {
 
         _installNotice = null;
@@ -1063,9 +1030,9 @@ async function getDownloadableModules() {
                 modulesTable.appendChild(row);
 
                 let rowHtml =
-                        `<div id='module-download-${moduleIdKey}' class='status-row'>`
-                    +   `<div class='d-flex justify-content-between'>`
-                    +     `<div class='me-auto'><b>${moduleName}</b></div>${downloadable}`
+                        `<div id='module-download-${moduleIdKey}' class='status-row lv-catalog-module'>`
+                    +   `<div class='d-flex justify-content-between lv-module-heading'>`
+                    +     `<div class='me-auto lv-module-name'><b>${moduleName}</b></div>${downloadable}`
 
                     +     `<div class='me-3'>`
                     +        `<button class='btn dropdown-toggle p-0 version' type='button' id='dropdownVersionHistory${i}'`

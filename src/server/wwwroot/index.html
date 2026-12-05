@@ -20,7 +20,7 @@
     <link rel="stylesheet" type="text/css" href="assets/server.css?v=2.9.3">
 
     <script type="text/javascript" src="assets/server.js?v=2.9.5"></script>
-    <script type="text/javascript" src="assets/dashboard.js?v=2.9.4"></script>
+    <script type="text/javascript" src="assets/dashboard.js?v=2.9.5"></script>
     <script defer src="assets/telemetry.js?v=11"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
@@ -64,7 +64,7 @@
     */
     </script>
 
-    <link rel="stylesheet" href="assets/localvision.css?v=5">
+    <link rel="stylesheet" href="assets/localvision.css?v=6">
 </head>
 
 <body class="dark-mode dashboard">
@@ -406,53 +406,47 @@
                 </div>
 
                 <div class="tab-pane fade show" id="mesh-panel" role="tabpanel" aria-labelledby="mesh-tab">
-                    <div class="card">
-                        <div class="card-body sub-panel">
-                            <div class="float-end">
-                                <button class="btn btn-primary" onclick="updateMeshSetting(event, 'Enable', false)">Stop</button>
-                                <button class="btn btn-primary" onclick="updateMeshSetting(event, 'Enable', true)">Start</button>
-                                <div class="form-check form-switch mt-1">
-                                    <input class="form-check-input" type="checkbox" id="showMeshRoutes" 
-                                           checked onchange="toggleMeshRoutes(this)">
-                                    <label class="form-check-label text-muted" for="showMeshRoutes">Show Routes</label>
-                                </div>
+                    <div class="card"><div class="card-body sub-panel">
+                        <div class="lv-section-heading">
+                            <div><h2 class="h5 mb-1">Inference mesh</h2><p class="small text-muted mb-0">Optional cooperation between compatible inference servers on your network.</p></div>
+                            <div class="lv-mesh-actions">
+                                <button class="btn btn-sm btn-outline-secondary lv-system-button" onclick="updateMeshSetting(event, 'Enable', false)">Stop mesh</button>
+                                <button class="btn btn-sm btn-outline-secondary lv-system-button" onclick="updateMeshSetting(event, 'Enable', true)">Start mesh</button>
                             </div>
-
-                            <div id="meshStatus" class='mesh-summary'>Mesh status loading...</div>
                         </div>
-                    </div>
+                        <div class="form-check form-switch my-3">
+                            <input class="form-check-input" type="checkbox" id="showMeshRoutes" checked onchange="toggleMeshRoutes(this)">
+                            <label class="form-check-label" for="showMeshRoutes">Show routes</label>
+                        </div>
+                        <div id="meshStatus" aria-live="polite">Mesh status loading...</div>
+                    </div></div>
                 </div>
 
                 <div class="tab-pane fade show" id="modules-panel" role="tabpanel" aria-labelledby="modules-tab">
                     <div class="card">
-
-                        <div class="d-flex justify-content-between mt-3">
-                            <div class="form-check form-switch ms-4">
-                                <input class="form-check-input" type="checkbox" id="noCache">
-                                <label class="form-check-label text-muted" for="noCache">Do not use download cache</label>
+                        <div class="card-body sub-panel">
+                            <h2 class="h5 mb-1">Module catalog</h2>
+                            <p class="small text-muted">Manage available inference modules. Installing, updating or uninstalling a module changes this server. Catalog availability depends on the configured source and platform.</p>
+                            <div class="lv-catalog-controls">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="noCache">
+                                    <label class="form-check-label" for="noCache">Bypass download cache</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="checkUpdates" checked>
+                                    <label class="form-check-label" for="checkUpdates">Refresh module catalog</label>
+                                </div>
+                                <div class="lv-catalog-verbosity">
+                                    <label for="install-verbosity">Install verbosity</label>
+                                    <select class="form-select form-select-sm" id="install-verbosity">
+                                        <option selected value="quiet">Quiet</option>
+                                        <option value="info">Info</option>
+                                        <option value="loud">Loud</option>
+                                    </select>
+                                </div>
                             </div>
-                            <div class="form-check form-switch ms-4 me-auto">
-                                <input class="form-check-input" type="checkbox" id="checkUpdates" checked>
-                                <label class="form-check-label text-muted" for="checkUpdates">Refresh module catalog</label>
-                            </div>
-
-                            <div class="text-nowrap text-muted">
-                                Install verbosity 
-                            </div>
-                            <div class="mx-2">
-                                <select class="d-inline-block form-select-sm ms-2 bg-light" aria-label="Default select example" id="install-verbosity">
-                                <option selected value="quiet">Quiet</option>
-                                <option value="info">Info</option>
-                                <option value="loud">Loud</option>
-                                </select>                            
-                            </div>
-                        </div>
-
-                        <div>
-                            <span class="font-weight-bold ms-3" id="moduleUpdateStatus"></span>
-                        </div>
-
-                        <div class="card-body sub-panel p-0">
+                            <p class="small text-muted mt-3 mb-2" id="lv-catalog-status" aria-live="polite">Waiting for module catalog...</p>
+                            <div><span id="moduleUpdateStatus" aria-live="polite"></span></div>
                             <div id="availableModules" class="w-100"></div>
                         </div>
 <!--

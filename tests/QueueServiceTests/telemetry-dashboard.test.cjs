@@ -377,3 +377,16 @@ test("system summary extracts known fields without copying environment variables
     assert.match(html,/id="lv-copy-diagnostics"/);
     assert.match(html,/Full server report \(private\)/);
 });
+
+test("mesh and module catalog retain explicit controls", () => {
+    for(const id of ["showMeshRoutes","meshStatus","noCache","checkUpdates","install-verbosity","availableModules","moduleUpdateStatus","lv-catalog-status"])
+        assert.match(html,new RegExp('id="'+id+'"'));
+    assert.match(html,/updateMeshSetting\(event, 'Enable', false\)/);
+    assert.match(html,/updateMeshSetting\(event, 'Enable', true\)/);
+    const source=fs.readFileSync(path.join(webroot,"assets/dashboard.js"),"utf8");
+    const mesh=source.slice(source.indexOf("async function getMeshStatus()"),source.indexOf("function toggleMeshRoutes"));
+    assert.match(mesh,/state\(status\.acceptForwardedRequests\)/);
+    assert.match(mesh,/state\(status\.allowRequestForwarding\)/);
+    assert.doesNotMatch(mesh,/innerHTML/);
+    assert.match(source,/el\.dataset\.fullValue \|\| el\.textContent/);
+});

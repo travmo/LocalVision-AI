@@ -348,3 +348,30 @@ body.explorer #DemoTabsContent .card {
     .dashboard #performance-panel .lv-history-controls select { width:100% !important; max-width:100%; min-width:0; }
     .dashboard #performance-panel .lv-history-controls button { grid-column:2; justify-self:start; }
 }
+
+/* Keep all tabs on the same palette, including nested System Info cards. */
+.dashboard .lv-system-grid .card {
+    background:var(--lv-surface); color:var(--lv-text);
+    border:1px solid var(--lv-line); border-radius:12px;
+}
+.dashboard .lv-section-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+.dashboard .lv-mesh-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.dashboard .lv-mesh-overview,.dashboard .lv-mesh-server,.dashboard .lv-catalog-controls,.dashboard .lv-catalog-module {
+    background:var(--lv-raised); border:1px solid var(--lv-line); border-radius:9px; padding:1rem; margin-bottom:.75rem; color:var(--lv-text);
+}
+.dashboard .lv-mesh-route { padding:.5rem 0; border-top:1px solid var(--lv-line); overflow-wrap:anywhere; }
+.dashboard .lv-catalog-controls { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-top:1rem; }
+.dashboard .lv-catalog-verbosity { display:flex; gap:.6rem; align-items:center; }
+.dashboard .lv-catalog-verbosity select { background:var(--lv-surface); color:var(--lv-text); border:1px solid var(--lv-line); }
+.dashboard #availableModules > h3 { font-size:1rem; color:var(--lv-accent); margin-top:1rem; }
+.dashboard .lv-module-heading { align-items:center; gap:.5rem; flex-wrap:wrap; }
+.dashboard .lv-module-name { min-width:0; overflow-wrap:anywhere; }
+.dashboard .lv-catalog-module .dropdown-menu { background:var(--lv-surface); color:var(--lv-text); border-color:var(--lv-line); max-width:min(90vw,36rem); }
+.dashboard .lv-catalog-module .module-history { max-height:45vh; white-space:normal; overflow-wrap:anywhere; }
+.dashboard .lv-catalog-module .version { color:var(--lv-accent); }
+@media(max-width:600px) {
+    .dashboard .lv-catalog-controls { align-items:flex-start; flex-direction:column; }
+    .dashboard .lv-module-name { flex-basis:100%; }
+    .dashboard .lv-module-heading > div { max-width:100%; }
+    .dashboard .lv-mesh-server .lv-system-fields { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+}
