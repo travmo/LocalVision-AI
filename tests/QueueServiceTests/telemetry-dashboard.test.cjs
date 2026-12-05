@@ -167,9 +167,11 @@ test("Dashboard and Explorer load the same local branding stylesheet", () => {
     const explorer = fs.readFileSync(path.join(webroot, "explorer.html"), "utf8");
     const css = fs.readFileSync(path.join(webroot, "assets/localvision.css"), "utf8");
     for (const page of [html, explorer]) {
-        assert.match(page, /href="assets\/localvision\.css\?v=1"/);
+        assert.match(page, /href="assets\/localvision\.css\?v=\d+"/);
         assert.doesNotMatch(page, /\.lv-header\s*\{/);
     }
+    const stylesheet = /href="(assets\/localvision\.css\?v=\d+)"/;
+    assert.equal(html.match(stylesheet)[1], explorer.match(stylesheet)[1]);
     assert.match(css, /\.lv-header\s*\{/);
     assert.match(css, /@media \(max-width: 600px\)/);
     assert.doesNotMatch(css, /@import|https?:\/\//);
