@@ -23,6 +23,8 @@ jobs:
       - name: Build YOLOv5 .NET for CPU
         run: dotnet build modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU
       - name: Independently audit resolved NuGet dependencies
+        env:
+          GpuType: CPU
         run: |
           set -euo pipefail
           mkdir -p nuget-audit

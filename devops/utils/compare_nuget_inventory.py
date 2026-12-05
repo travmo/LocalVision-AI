@@ -21,6 +21,9 @@ def load_report(path):
     report = json.loads(path.read_text())
     if report.get("version") != 1 or not report.get("projects"):
         raise ValueError(f"Unexpected or empty NuGet report: {path.name}")
+    problems = report.get("problems") or []
+    if any(str(p.get("level", "")).lower() in ("warning", "error") for p in problems):
+        raise ValueError(f"NuGet reported incomplete or problematic audit data in {path.name}: {problems}")
     return report
 
 

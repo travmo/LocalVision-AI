@@ -49,6 +49,13 @@
     </PropertyGroup>
 
     <Choose>
+        <!-- Respect an explicit hardware selection, including the MSBuild environment
+             property used by package-list commands that cannot pass -p:GpuType. -->
+        <When Condition="'$(GpuType)' != ''">
+            <PropertyGroup>
+                <GpuType>$(GpuType)</GpuType>
+            </PropertyGroup>
+        </When>
         <When Condition="!$(DefineConstants.Contains('CPU')) and !$(DefineConstants.Contains('GPU_CUDA')) and !$(DefineConstants.Contains('GPU_DIRECTML')) and !$(DefineConstants.Contains('GPU_OPENVINO')) and !$(DefineConstants.Contains('GPU_MPS'))">
             <!-- If no GPU type was specified then we'll apply a best-guess given the OS,
                  with the understanding that the GPU_CUDA will fallback to CPU if no CUDA
