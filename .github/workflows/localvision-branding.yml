@@ -63,6 +63,8 @@ jobs:
           node --check src/server/wwwroot/assets/telemetry.js
           node --check src/server/wwwroot/assets/explorer.js
           node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
+          node --check src/server/wwwroot/assets/dashboard.js
+          node --test tests/QueueServiceTests/dashboard-security.test.cjs
 
   candidate:
     needs: telemetry

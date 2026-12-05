@@ -1,0 +1,7 @@
+# Application security review — initial dashboard pass
+
+Scope: browser-side dashboard log rendering and module catalog. The source review found unescaped module metadata, catalog link URLs and log text entering HTML templates. The initial hardening encodes catalog text and attribute values, allows only absolute HTTP(S) links, escapes log data before applying existing ANSI formatting, and renders module operation status as text. The existing first-render module version dataset mismatch and cancelled-uninstall busy flag were corrected. Module action path segments are encoded. This is a targeted defense, not a full security audit or proof that all DOM injection paths are eliminated.
+
+Regression tests exercise text encoding, URL scheme restrictions, literal log rendering, cancellation and status text. Validate CI plus actual browser display, especially ANSI log colors, catalog links, and module version/history rendering. Do not install or remove modules on production to test these changes.
+
+Outstanding review: installed module status/summary rendering, Explorer prediction/SVG and result output, other status helpers, stale catalog state and module-operation concurrency, server-side authorization and cross-origin requests, upload/extraction constraints, external module provenance, and privacy of diagnostics. Keep inference and admin endpoints on a trusted private network; do not expose them publicly. No release publication or production update is authorized by this change.

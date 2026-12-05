@@ -23,6 +23,21 @@ let _logEntries          = new Map();
 const checkForUpdatesId  = "checkUpdates"       // whether to check the main server for updates
 
 
+// Encode untrusted text before placing it in a static HTML template.
+function lvHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[c]);
+}
+
+// Catalog links may point to external project/license pages, never executable schemes.
+function lvCatalogLink(value) {
+    try {
+        const url = new URL(String(value ?? ""));
+        return (url.protocol === "https:" || url.protocol === "http:") ? lvHtml(url.href) : "";
+    } catch { return ""; }
+}
+
 // Displays log output
 function showLogOutput(text, variant) {
 
@@ -654,7 +669,7 @@ function addLogEntry(id, date, logLevel, label, entry, refreshDisplay = true) {
     let className = "";
     let dateText  = date.toLocaleTimeString('en-US', { hour12: false });
     let idText    = "<span class='text-muted me-2'>" + (id || "") + "</span>";
-    let logText   = entry.replace(/[\n\r]+/g, "<br>"); // newlines to BR tags
+    let logText   = lvHtml(entry).replace(/[\n\r]+/g, "<br>"); // newlines to BR tags
 
     idText = ""; // comment this out for debugging
 
@@ -695,7 +710,7 @@ function addLogEntry(id, date, logLevel, label, entry, refreshDisplay = true) {
     else
         requestIdMarker = `<span class='dot dot-${markerIndex}' title='No Request ID'></span>`;
 
-    let logMessage = entry.message || '';
+    let logMessage = lvHtml(entry?.message || '');
 
      // Strip the "spin" animation chars
     const re = /(\||\-|\\|\/|\s)/g;
@@ -711,8 +726,8 @@ function addLogEntry(id, date, logLevel, label, entry, refreshDisplay = true) {
     logText = logText.replace("âœ…", "✅");
 
     const html = id
-               ? `<div id='log${id}' class='${logLevel} ${label} ${className}'>${idText}${dateText}:${requestIdMarker}${logText}${logMessage}</div>`
-               : `<div class='${logLevel} ${label} ${className}'>${dateText}:${requestIdMarker}${logText}${logMessage}</div>`;
+               ? `<div id='log${lvHtml(id)}' class='${lvHtml(logLevel)} ${lvHtml(label)} ${className}'>${idText}${dateText}:${requestIdMarker}${logText}${logMessage}</div>`
+               : `<div class='${lvHtml(logLevel)} ${lvHtml(label)} ${className}'>${dateText}:${requestIdMarker}${logText}${logMessage}</div>`;
 
     // Store entry in the bucket for this log level. Note we're limiting the size of each bucket
     if (entry_bucket.length >= maxLogEntriesPerLevel)
@@ -856,9 +871,9 @@ async function getDownloadableModules() {
 
     let data = await makeGET('module/list/?random=' + new Date().getTime());
     if(catalogStatus) catalogStatus.textContent=Array.isArray(data?.modules)
-        ? (data.modules.length ? data.modules.length+" modules reported." : "No modules reported by the catalog.")
+        ? (data.modules.length ? data.modules.length+" module"+(data.modules.length === 1 ? "" : "s")+" reported." : "No modules reported by the catalog.")
         : "Catalog unavailable; previous entries may be stale.";
-    if (data && data.modules) {
+    if (Array.isArray(data?.modules)) {
 
         _installNotice = null;
 
@@ -876,14 +891,15 @@ async function getDownloadableModules() {
             let moduleName         = moduleInfo.name;
             let currentVersion     = moduleInfo.version || '';
             let category           = moduleInfo.publishingInfo.category;
-            let license            = moduleInfo.publishingInfo.licenseUrl && moduleInfo.publishingInfo.license
-                                   ? `<a class='me-2' href='${moduleInfo.publishingInfo.licenseUrl}'>${moduleInfo.publishingInfo.license}</a>`: '';
+            let licenseUrl         = lvCatalogLink(moduleInfo.publishingInfo.licenseUrl);
+            let license            = licenseUrl && moduleInfo.publishingInfo.license
+                                   ? `<a class='me-2' href='${licenseUrl}'>${lvHtml(moduleInfo.publishingInfo.license)}</a>` : lvHtml(moduleInfo.publishingInfo.license || '');
             let author             = moduleInfo.publishingInfo.author     || '';
-            let homepage           = moduleInfo.publishingInfo.homepage   || '';
+            let homepage           = lvCatalogLink(moduleInfo.publishingInfo.homepage);
             let basedOn            = moduleInfo.publishingInfo.basedOn    || '';
-            let basedOnUrl         = moduleInfo.publishingInfo.basedOnUrl || '';
+            let basedOnUrl         = lvCatalogLink(moduleInfo.publishingInfo.basedOnUrl);
 
-            let currentlyInstalled = moduleInfo.currentlyInstalled        || '';
+            let currentlyInstalled = lvHtml(moduleInfo.currentlyInstalled || '');
             let latestVersion      = moduleInfo.latestCompatibleRelease?.moduleVersion || '';
             let latestReleased     = moduleInfo.latestCompatibleRelease?.releaseDate   || '';
             let importance         = moduleInfo.latestCompatibleRelease?.importance    || '';
@@ -900,7 +916,7 @@ async function getDownloadableModules() {
 
             // Show what's available if nothing installed
             if (!currentlyInstalled && latestVersion)
-                currentlyInstalled = `<span class="text-muted">${latestVersion}</span>`;
+                currentlyInstalled = `<span class="text-muted">${lvHtml(latestVersion)}</span>`;
 
             let updateDesc      = '';
             if (updateAvailable && currentlyInstalled) {
@@ -912,6 +928,7 @@ async function getDownloadableModules() {
                 if (moduleInfo.latestCompatibleRelease.releaseNotes)
                     updateDesc += ". " + moduleInfo.latestCompatibleRelease.releaseNotes;
 
+                updateDesc = lvHtml(updateDesc);
                 importance = importance.toLowerCase();
                 if (importance == "minor")
                     updateDesc = `<span class='text-muted'>${updateDesc}</span>`;
@@ -921,7 +938,7 @@ async function getDownloadableModules() {
 
             let moduleHistory = '';
             for (let release of moduleInfo.installOptions.moduleReleases) {
-                moduleHistory = `${release.releaseDate}: v${release.moduleVersion} ${(release.releaseNotes || "(No release notes)")}<br>` 
+                moduleHistory = `${lvHtml(release.releaseDate)}: v${lvHtml(release.moduleVersion)} ${lvHtml(release.releaseNotes || "(No release notes)")}<br>` 
                               + moduleHistory;
             }
 
@@ -1017,7 +1034,7 @@ async function getDownloadableModules() {
                     catHeader = document.createElement("h3");
                     modulesTable.appendChild(catHeader);
                     
-                    catHeader.outerHTML = `<h3 class='p-2' id="module-download-header-${categoryId}">${category}</h3>`;
+                    catHeader.outerHTML = `<h3 class='p-2' id="module-download-header-${categoryId}">${lvHtml(category)}</h3>`;
                 }
                 currentCategory = category;
             }
@@ -1032,7 +1049,7 @@ async function getDownloadableModules() {
                 let rowHtml =
                         `<div id='module-download-${moduleIdKey}' class='status-row lv-catalog-module'>`
                     +   `<div class='d-flex justify-content-between lv-module-heading'>`
-                    +     `<div class='me-auto lv-module-name'><b>${moduleName}</b></div>${downloadable}`
+                    +     `<div class='me-auto lv-module-name'><b>${lvHtml(moduleName)}</b></div>${downloadable}`
 
                     +     `<div class='me-3'>`
                     +        `<button class='btn dropdown-toggle p-0 version' type='button' id='dropdownVersionHistory${i}'`
@@ -1041,13 +1058,13 @@ async function getDownloadableModules() {
                     +        `<div class='module-history small font-monospace p-2 overflow-auto'>${moduleHistory}</div>`
                     +        `</li></ul>`
                     +     `</div>`
-                    +     `<div class='me-3 text-muted'>${latestReleased}</div>`
+                    +     `<div class='me-3 text-muted'>${lvHtml(latestReleased)}</div>`
 
-                    +     `<div style='width:8rem' class='${statusClass}'>${statusDesc}</div>`
+                    +     `<div style='width:8rem' class='${statusClass}'>${lvHtml(statusDesc)}</div>`
                     +     `<div style='width:7rem'><button class='${buttonClass}' type='button'`
-                    +     `  id='installModule${i}' onclick='doModuleAction(this)' data-module-id='${moduleId}'`
-                    +     `  data-action='${action}' data-available-version='${latestVersion}'`
-                    +     `  data-downloadable='${moduleInfo.isDownloadable}'>${action}</button></div>`
+                    +     `  id='installModule${i}' onclick='doModuleAction(this)' data-module-id='${lvHtml(moduleId)}'`
+                    +     `  data-action='${action}' data-latest-version='${lvHtml(latestVersion)}'`
+                    +     `  data-downloadable='${moduleInfo.isDownloadable === true}'>${action}</button></div>`
                     + `</div>`;
 
                 if (updateDesc)
@@ -1055,7 +1072,7 @@ async function getDownloadableModules() {
                         `<div class='text-info small update-available-${moduleIdKey}' style='margin-top:-0.5rem'>${updateDesc}</div>`;
                 
                 rowHtml +=       
-                        `<div class='text-muted small'>${license}${moduleInfo.publishingInfo.description || ''}</div>`;
+                        `<div class='text-muted small'>${license}${lvHtml(moduleInfo.publishingInfo.description || '')}</div>`;
 
                 if (author || homepage || basedOn || basedOnUrl) {
                     rowHtml += `<div class='text-muted small'>`;
@@ -1063,17 +1080,17 @@ async function getDownloadableModules() {
                         rowHtml += ` <a href='${homepage}'>Project</a> by `; 
                     else
                         rowHtml += `By `; 
-                    rowHtml += `${author || 'Anonymous Legend'}`; 
+                    rowHtml += `${lvHtml(author || 'Anonymous Legend')}`; 
                     
                     if (basedOnUrl)
-                        rowHtml += `, based on <a href='${basedOnUrl}'>${basedOn || 'this project'}</a>.`; 
+                        rowHtml += `, based on <a href='${basedOnUrl}'>${lvHtml(basedOn || 'this project')}</a>.`; 
                     else if (basedOn)
-                        rowHtml += `, based on ${basedOn}.`; 
+                        rowHtml += `, based on ${lvHtml(basedOn)}.`; 
                     else
                         rowHtml += `.`; 
 
                     if (moduleInfo.publishingInfo.stack)
-                        rowHtml += ` Uses ${moduleInfo.publishingInfo.stack}.`; 
+                        rowHtml += ` Uses ${lvHtml(moduleInfo.publishingInfo.stack)}.`; 
 
                     rowHtml += `</div>`;
                 }
@@ -1085,12 +1102,12 @@ async function getDownloadableModules() {
             }
             else {
                 let statusElm = row.querySelector("div.status");
-                statusElm.innerHTML = statusDesc;
+                statusElm.textContent = statusDesc;
                 statusElm.className = statusClass;
 
                 let actionElm = row.querySelector("button.action");
                 actionElm.className = buttonClass;
-                actionElm.innerHTML = action;
+                actionElm.textContent = action;
                 actionElm.dataset.action        = action;
                 actionElm.dataset.latestVersion = latestVersion;
 
@@ -1122,7 +1139,7 @@ async function getDownloadableModules() {
 
         let installNotice  = document.getElementById('installNotice');
         if (_installNotice) {
-            installNotice.innerHTML = `<div class='status-row alert-info rounded'>${_installNotice}`
+            installNotice.innerHTML = `<div class='status-row alert-info rounded'>${lvHtml(_installNotice)}`
                                     + '<div class="spinner-border ms-1 p-1 spinner-border-sm text-light" role="status">'
                                     + '</div></div>';
         }
@@ -1138,7 +1155,6 @@ function doModuleAction(elm) {
     if (isModuleActionInProgress)
         alert("Please wait until the current operation has completed");
     else {
-        isModuleActionInProgress = true;
         modifyModule(elm.dataset.moduleId, elm.dataset.latestVersion, elm.dataset.action, elm.dataset.downloadable);
     }
 }
@@ -1158,10 +1174,12 @@ async function modifyModule(moduleId, version, action, downloadable) {
     }
     
     let route = 'module/';
+    const safeId = encodeURIComponent(moduleId);
+    const safeVersion = encodeURIComponent(version || '');
     switch (action.toLowerCase()) {
-        case 'uninstall': route += `uninstall/${moduleId}`; break;
-        case 'install':   route += `install/${moduleId}/${version}`; break;
-        case 'update':    route += `install/${moduleId}/${version}`; break;
+        case 'uninstall': route += `uninstall/${safeId}`; break;
+        case 'install':   route += `install/${safeId}/${safeVersion}`; break;
+        case 'update':    route += `install/${safeId}/${safeVersion}`; break;
         default: alert(`Unknown module action ${action}`); return;
     }
 
@@ -1169,6 +1187,7 @@ async function modifyModule(moduleId, version, action, downloadable) {
     let noCache   = document.getElementById('noCache').checked;
     route += `?noCache=${noCache}&verbosity=${verbosity}`;
 
+    isModuleActionInProgress = true;
     setModuleUpdateStatus(`Starting ${action} for ${moduleId}`, "info");
 
     let data = await makePOST(route);
@@ -1309,10 +1328,12 @@ function updateLogVerbosity(slider) {
  * Updates the main status message regarding module update state
  */
 function setModuleUpdateStatus(text, variant) {
-    if (variant)
-        document.getElementById("moduleUpdateStatus").innerHTML = "<span class='p-1 text-" + variant + "'>" + text + "</span>";
-    else
-        document.getElementById("moduleUpdateStatus").innerHTML = "<span class='text-white p-1'>" + text + "</span>";
+    const host = document.getElementById("moduleUpdateStatus");
+    const span = document.createElement("span");
+    span.className = ["info", "success", "danger", "warning", "muted"].includes(variant)
+        ? "p-1 text-" + variant : "text-white p-1";
+    span.textContent = String(text ?? "");
+    host.replaceChildren(span);
 }
 
 // Utilities ==================================================================
