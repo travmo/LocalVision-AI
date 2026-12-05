@@ -289,3 +289,11 @@ body.explorer #DemoTabsContent .card {
     .explorer #benchmark-panel .form-group { flex-wrap:wrap; gap:.4rem; }
     .explorer #benchmarkModel { margin-right:0 !important; }
 }
+
+/* Performance controls and table contrast in both themes. */
+.dashboard #performance-export { color:var(--lv-accent); border:1px solid currentColor; border-radius:7px; background:transparent; font-weight:600; }
+.dashboard #performance-export:hover:not(:disabled) { background:var(--lv-active); color:var(--lv-accent); }
+.dashboard #performance-export:disabled { opacity:.65; }
+.dashboard #performance-panel :is(select, optgroup, option) { color:var(--lv-text); background-color:var(--lv-surface); }
+.dashboard #performance-panel .text-muted { color:var(--lv-muted) !important; }
+.dashboard #performance-panel svg text { font-size:12px; }

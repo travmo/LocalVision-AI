@@ -21,7 +21,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.5"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=7"></script>
+    <script defer src="assets/telemetry.js?v=8"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -64,7 +64,7 @@
     */
     </script>
 
-    <link rel="stylesheet" href="assets/localvision.css?v=1">
+    <link rel="stylesheet" href="assets/localvision.css?v=2">
 </head>
 
 <body class="dark-mode dashboard">
@@ -247,7 +247,7 @@
                                 <p class="small text-muted mb-2">Registered local module processes. RSS can include shared memory. Replacements are observed identity changes since server startup, not a complete restart log.</p>
                                 <div class="table-responsive">
                                     <table class="table table-sm align-middle mb-0">
-                                        <thead><tr><th>Module</th><th>PID</th><th>Memory (RSS)</th><th>CPU</th><th>Observed replacements</th></tr></thead>
+                                        <thead><tr><th>Module</th><th>PID</th><th>Uptime</th><th>Memory (RSS)</th><th>CPU</th><th>Observed replacements</th></tr></thead>
                                         <tbody id="performance-workers"></tbody>
                                     </table>
                                     <div class="small text-muted" id="performance-workers-empty">No worker measurements yet.</div>
@@ -261,7 +261,7 @@
                             </div>
                             <div class="border rounded p-3 mb-4">
                                 <h6>Worker memory trend analysis</h6>
-                                <p class="small text-muted mb-2">Rolling seven-day analysis of each current worker identity, independent of the selected graph window. Excludes the first two hours of worker uptime. Advisories require at least three days of adequately covered history and indicate sustained growth, not a confirmed leak. Baseline and recent values are six-hour median estimates, not instantaneous RSS. Refreshes at most every five minutes after a successful query.</p>
+                                <p class="small text-muted mb-2">Seven-day worker history, independent of the graph window. Excludes the first two hours of uptime. Advisories require at least three days of sufficient history and do not confirm a memory leak. Baseline and recent values are six-hour medians. Updated every five minutes.</p>
                                 <div class="small text-muted mb-2" id="performance-trends-status" aria-live="polite">Collecting memory trend history.</div>
                                 <div class="table-responsive">
                                     <table class="table table-sm align-middle mb-0">

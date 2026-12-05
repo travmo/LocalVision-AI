@@ -207,7 +207,7 @@ test("worker table handles new and legacy resource samples", async () => {
         workerCpuPercent:null, workers:[{moduleId:"YOLO",pid:123,workingSetBytes:1073741824,cpuPercent:null,observedReplacements:1}]}]});
     await f.refresh();
     const row = f.byId("performance-workers").children[0];
-    assert.deepEqual(row.children.map(c=>c.textContent), ["YOLO","123","1 GiB","—","1"]);
+    assert.deepEqual(row.children.map(c=>c.textContent), ["YOLO","123","—","1 GiB","—","1"]);
     assert.equal(f.byId("performance-workers-empty").hidden, true);
 });
 
@@ -289,4 +289,19 @@ test("dashboard polling avoids overlap and skips hidden pages", async () => {
     ctx.document.hidden=true;
     await tick();
     assert.equal(calls,1);
+});
+
+test("series groups preserve API keys and prioritize inference models", async () => {
+    const f = fixture({key:"queue:example:wait",archive:{capturedUtc:"2026-11-28T20:00:00Z",intervalSeconds:60,series:["IPcam-general","IPcam-general:inference"],latency:[],resources:[]}});
+    await f.refresh();
+    const select = f.byId("performance-model");
+    assert.equal(select.value,"IPcam-general");
+    assert.deepEqual(select.children.map(g=>g.label),["Inference models","Internal timing and other metrics","Queue metrics"]);
+    assert.equal(select.children[0].children[0].value,"IPcam-general");
+    assert.match(select.children[0].children[0].textContent,/archive/);
+});
+test("small memory values display in MiB", async () => {
+    const f=fixture();
+    await f.refresh();
+    assert.equal(f.byId("performance-process").textContent,"256 MiB");
 });

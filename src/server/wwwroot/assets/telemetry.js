@@ -3,7 +3,18 @@
     const byId = id => document.getElementById(id);
     const number = n => Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : "—";
     const ms = n => Number.isFinite(n) ? number(n) + " ms" : "—";
-    const memory = n => Number.isFinite(n) ? number(n / 1073741824) + " GiB" : "—";
+    const memory = n => Number.isFinite(n) ? (n < 1073741824 ? number(n / 1048576) + " MiB" : number(n / 1073741824) + " GiB") : "—";
+    const timingSeries = key => key === "(other)" || /:(inference|processing)$/i.test(key);
+    const queueSeries = key => /^queue:/i.test(key);
+    const seriesGroup = key => queueSeries(key) ? 2 : timingSeries(key) ? 1 : 0;
+    const sortSeries = (a,b) => seriesGroup(a)-seriesGroup(b) || a.localeCompare(b);
+    const friendlyModule = id => id === "ObjectDetectionYOLOv5Net" ? "Object Detection (YOLOv5 .NET)" : id;
+    const uptime = (start, end) => {
+        const seconds = (Date.parse(end)-Date.parse(start))/1000;
+        if (!Number.isFinite(seconds) || seconds < 0) return "—";
+        return (seconds >= 86400 ? Math.floor(seconds/86400)+"d " : "") +
+            (seconds >= 3600 ? Math.floor(seconds/3600)%24+"h " : "") + Math.floor(seconds/60)%60+"m";
+    };
     const percent = n => Number.isFinite(n) ? number(n) + "%" : "—";
     let busy = false;
     let refreshPending = false;
@@ -39,7 +50,11 @@
         svg.setAttribute("role", "img");
         svg.setAttribute("aria-label", lines.map(line => line.label).join(" and ") + " over the selected time window");
         const left = 68, right = 744, top = 12, bottom = 166;
-        const max = Math.max(1, ...values) * 1.05;
+        const peak = values.reduce((a,b)=>Math.max(a,b),0);
+        const target = Math.max(0.0001, peak * 1.05 / 4);
+        const magnitude = Math.pow(10, Math.floor(Math.log10(target)));
+        const step = [1,2,2.5,5,10].find(n=>n*magnitude>=target)*magnitude;
+        const max = step*4;
         const x = time => left + (time - start) / (end - start) * (right - left);
         const y = value => bottom - value / max * (bottom - top);
         const add = (tag, attrs, text) => {
@@ -81,10 +96,23 @@
     function renderStatistics(data, archivedSeries = []) {
         const tbody = byId("performance-series");
         tbody.replaceChildren();
-        const entries = Object.entries(data.series || {}).sort(([a], [b]) => a.localeCompare(b));
+        const entries = Object.entries(data.series || {}).sort(([a], [b]) => sortSeries(a,b));
         const select = byId("performance-model");
         const previous = select.value;
         select.replaceChildren();
+        const groups = ["Inference models", "Internal timing and other metrics", "Queue metrics"].map(label => {
+            const group = document.createElement("optgroup");
+            group.label = label;
+            return group;
+        });
+        const keys = [];
+        const addOption = (key, archived) => {
+            const option = document.createElement("option");
+            option.value = key;
+            option.textContent = key + (archived ? " (archive)" : "");
+            groups[seriesGroup(key)].append(option);
+            keys.push(key);
+        };
         for (const [key, stats] of entries) {
             const row = document.createElement("tr");
             for (const value of [key, number(stats.requests), number(stats.failures), ms(stats.meanMs),
@@ -94,19 +122,14 @@
                 row.append(cell);
             }
             tbody.append(row);
-            const option = document.createElement("option");
-            option.value = key;
-            option.textContent = key;
-            select.append(option);
+            addOption(key, false);
         }
-        for (const key of archivedSeries) {
+        for (const key of archivedSeries.slice().sort(sortSeries)) {
             if (entries.some(([live]) => live.toLowerCase() === key.toLowerCase())) continue;
-            const option = document.createElement("option");
-            option.value = key;
-            option.textContent = key + " (archive)";
-            select.append(option);
+            addOption(key, true);
         }
-        if (entries.some(([key]) => key === previous) || archivedSeries.includes(previous)) select.value = previous;
+        for (const group of groups) if (group.children.length) select.append(group);
+        select.value = keys.includes(previous) ? previous : keys.slice().sort(sortSeries)[0] || "";
         byId("performance-empty").hidden = entries.length !== 0;
     }
 
@@ -122,7 +145,7 @@
         workerTable.replaceChildren();
         for (const worker of workers) {
             const row = document.createElement("tr");
-            for (const value of [worker.moduleId, worker.pid, memory(worker.workingSetBytes), percent(worker.cpuPercent),
+            for (const value of [friendlyModule(worker.moduleId), worker.pid, uptime(worker.startedUtc, last.timestampUtc), memory(worker.workingSetBytes), percent(worker.cpuPercent),
                 worker.observedReplacements == null ? "—" : number(worker.observedReplacements)]) {
                 const cell = document.createElement("td");
                 cell.textContent = value == null ? "—" : String(value);
@@ -269,7 +292,7 @@
                     ? "Archive incomplete" : states[worker.state] || "Unavailable";
                 const mib = n => Number.isFinite(n) ? number(n/1048576) + " MiB" : "—";
                 const signed = (n, suffix) => Number.isFinite(n) ? (n>0?"+":"") + number(n) + suffix : "—";
-                for (const value of [worker.moduleId, worker.pid, mib(worker.baselineBytes), mib(worker.recentBytes),
+                for (const value of [friendlyModule(worker.moduleId), worker.pid, mib(worker.baselineBytes), mib(worker.recentBytes),
                     signed(worker.mibPerDay," MiB/day"), signed(worker.changePercent,"%"), number(worker.coveredHours),
                     state]) {
                     const cell = document.createElement("td");
@@ -300,7 +323,7 @@
             if (!visible()) return;
             if (minutes !== byId("performance-window").value) { refreshPending = true; return; }
             // Query once with the selected series (or first live series); archive-only model discovery also works after a restart.
-            let wanted = selected || Object.keys(summary.series || {}).sort((a,b)=>a.localeCompare(b))[0] || "";
+            let wanted = selected || Object.keys(summary.series || {}).sort(sortSeries)[0] || "";
             let archive = null;
             let archiveFailed = false;
             try {
@@ -337,11 +360,13 @@
                 {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent},
                 {label:"Workers CPU", color:"#5edbcc", value:p=>p.workerCpuPercent}
             ], "%", interval);
+            const memoryPeak = resourcePoints.reduce((peak,p)=>Math.max(peak,...[p.cgroupMemoryBytes,p.workingSetBytes,p.workerWorkingSetBytes].filter(Number.isFinite)),0);
+            const memoryDivisor = memoryPeak < 1073741824 ? 1048576 : 1073741824;
             chart("performance-memory-chart", resourcePoints, captured, minutes, "timestampUtc", [
-                {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/1073741824:null},
-                {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/1073741824:null},
-                {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/1073741824:null}
-            ], " GiB", interval);
+                {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/memoryDivisor:null},
+                {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/memoryDivisor:null},
+                {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/memoryDivisor:null}
+            ], memoryDivisor === 1048576 ? " MiB" : " GiB", interval);
             status.textContent = "Updated " + new Date().toLocaleTimeString();
             await refreshMemoryTrends();
         } catch (error) {
