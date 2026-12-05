@@ -111,6 +111,10 @@ jobs:
             if curl -fsS "$base/v1/server/telemetry" > /tmp/cpai-summary.json; then break; fi
             sleep 2
           done
+          # A foreign browser cannot read telemetry or post to management endpoints.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' "$base/v1/server/telemetry")" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' -X POST "$base/v1/server/settings")" = 403
+          curl -fsS -H "Origin: $base" "$base/v1/server/telemetry" >/dev/null
           curl -fsS "$base/" > /tmp/localvision-dashboard.html
           grep -q 'performance-panel' /tmp/localvision-dashboard.html
           grep -q 'LocalVision AI | Inference Server' /tmp/localvision-dashboard.html

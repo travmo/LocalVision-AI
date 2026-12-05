@@ -169,6 +169,9 @@ namespace CodeProject.AI.Server
 
             app.UseRouting();
 
+            // Block foreign browser origins on sensitive API routes before CORS.
+            app.UseMiddleware<Security.ManagementOriginGuard>();
+
             app.UseCors("allowAllOrigins");
 
             app.UseAuthorization();
