@@ -109,7 +109,7 @@ namespace CodeProject.AI.Server.Controllers
             if (string.IsNullOrWhiteSpace(moduleId))
                 return new ServerErrorResponse("No module ID provided");
 
-            _logger.LogInformation($"Update {moduleId}. Setting {name}={value}");
+            _logger.LogInformation("Module settings update requested.");
 
             // We've been toggling between passing a name/value structure, and passing individual
             // params. This just normalises it and helps us switch between the two modes until we

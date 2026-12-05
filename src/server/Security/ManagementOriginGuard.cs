@@ -18,7 +18,19 @@ namespace CodeProject.AI.Server.Security
         /// <summary>Checks sensitive requests before invoking the next middleware.</summary>
         public async Task InvokeAsync(HttpContext context)
         {
-            if (IsSensitive(context.Request.Path) && !IsAllowed(context.Request))
+            bool sensitive = IsSensitive(context.Request.Path);
+            if (sensitive)
+            {
+                // Set at response start so downstream middleware cannot accidentally cache diagnostics.
+                context.Response.OnStarting(() =>
+                {
+                    context.Response.Headers["Cache-Control"] = "no-store";
+                    return Task.CompletedTask;
+                });
+                // Also set immediately for non-hosted tests and early responses.
+                context.Response.Headers["Cache-Control"] = "no-store";
+            }
+            if (sensitive && !IsAllowed(context.Request))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 context.Response.ContentType = "application/json";

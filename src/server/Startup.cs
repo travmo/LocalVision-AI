@@ -263,10 +263,7 @@ namespace CodeProject.AI.Server
         /// </summary>
         public void ListConfigValues()
         {
-            foreach (KeyValuePair<string, string?> pair in Configuration.AsEnumerable())
-            {
-                Console.WriteLine($"{pair.Key}: {pair.Value ?? "<null>"}");
-            }
+            Console.WriteLine("Configuration value dump disabled for privacy.");
         }
 
         /*

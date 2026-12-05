@@ -116,6 +116,9 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' "$base/v1/server/telemetry")" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' -X POST "$base/v1/server/settings")" = 403
           curl -fsS -H "Origin: $base" "$base/v1/server/telemetry" >/dev/null
+          curl -fsS -D /tmp/localvision-diagnostic-headers.txt "$base/v1/server/status/system-status" > /tmp/localvision-diagnostic.json
+          grep -iE '^cache-control: no-store' /tmp/localvision-diagnostic-headers.txt
+          python3 -c 'import json; report=json.load(open("/tmp/localvision-diagnostic.json"))["data"]["serverStatus"]; assert report.rstrip().endswith("Global Environment variables: omitted for privacy."), "Unexpected environment data in system report"; assert "Operating System:" in report, "Hardware report missing"'
           curl -fsS "$base/" > /tmp/localvision-dashboard.html
           grep -q 'performance-panel' /tmp/localvision-dashboard.html
           grep -q 'LocalVision AI | Inference Server' /tmp/localvision-dashboard.html

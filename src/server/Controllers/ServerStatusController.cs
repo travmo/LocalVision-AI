@@ -125,24 +125,9 @@ namespace CodeProject.AI.Server.Controllers
             systemStatus.AppendLine();
             systemStatus.AppendLine();
 
-            var environmentVariables = _moduleProcessService?.GlobalEnvironmentVariables;
-            if (environmentVariables is not null)
-            {
-                systemStatus.AppendLine();
-                systemStatus.AppendLine("Global Environment variables:");
-                int maxLength = environmentVariables.Max(x => x.Key.ToString().Length);
-                foreach (var envVar in environmentVariables)
-                {
-                    string? value = envVar.Value?.ToString() ?? string.Empty;
-                    value = _moduleSettings.ExpandOption(value, null);
-
-                    // Let's hide personal info for those pasting this info publicly
-                    string appRoot = CodeProject.AI.Server.Program.ApplicationRootPath!;
-                    value = value?.Replace(appRoot, "&lt;root&gt;");
-
-                    systemStatus.AppendLine($"  {envVar.Key.PadRight(maxLength)} = {value}");
-                }
-            }
+            // Environment values can contain credentials even under ordinary-looking names.
+            // Do not include them in the system report; retain the operational hardware data.
+            systemStatus.AppendLine("Global Environment variables: omitted for privacy.");
 
             return new ServerDataResponse() 
             {

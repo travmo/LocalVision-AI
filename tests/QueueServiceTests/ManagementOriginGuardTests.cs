@@ -20,6 +20,12 @@ public class ManagementOriginGuardTests
         await guard.InvokeAsync(context);
         Assert.Equal(allowed, reached);
         Assert.Equal(allowed ? 200 : 403, context.Response.StatusCode);
+        bool sensitive = path.StartsWith("/v1/module/", System.StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/v1/model/") || path.StartsWith("/v1/settings") ||
+            path.StartsWith("/v1/server/settings") || path.StartsWith("/v1/server/mesh/") ||
+            path.StartsWith("/v1/log/") || path.StartsWith("/v1/status/paths") ||
+            path.StartsWith("/v1/server/status/system-status") || path.StartsWith("/v1/server/telemetry");
+        Assert.Equal(sensitive ? "no-store" : "", context.Response.Headers["Cache-Control"].ToString());
     }
 
     [Theory]
