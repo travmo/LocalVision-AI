@@ -6,6 +6,8 @@ LocalVision AI is an independently maintained modified fork of CodeProject.AI Se
 
 - Development: feature branches, automated checks, no deployment or registry promotion.
 - Preview: explicitly selected, tested commit; immutable commit-specific image tag and recorded digest. Opt-in only. No automatic installation.
+- Nightly: moving tag published after successful develop CI; testing only.
+- Beta: manually approved candidate, versioned and moving tags pointing to the exact validated digest.
 - Stable: explicitly approved, versioned release, published only after acceptance checks and rollback rehearsal.
 
 Validated branded preview builds are stored in GHCR under commit-specific tags. The source repository is public; package visibility is separately controlled. Complete distribution license and name availability review before making the package available to third parties. Existing telemetry and development tags are not stable releases.
@@ -32,4 +34,10 @@ Keep inference local and avoid sending camera test images or private footage to 
 
 Active development takes place at https://github.com/travmo/LocalVision-AI. The repository was recreated on December 2, 2026 to protect commit email privacy. Corresponding source for previously distributed images is preserved through the mappings in [source-history](source-history/README.md). Distribution license review remains outstanding. Automatic deployment remains disabled.
 
-Preview images use `ghcr.io/travmo/localvision-ai:preview-<commit SHA>` only. Package visibility is managed separately in GitHub. Prefer digest-pinned deployment; public packages can be pulled without authentication. The experimental image contains no bundled model weights. No floating tags or automatic installation.
+Preview images use `ghcr.io/travmo/localvision-ai:preview-<commit SHA>` only. Package visibility is managed separately in GitHub. Prefer digest-pinned deployment; public packages can be pulled without authentication. The experimental image contains no bundled model weights. Nightly is a moving development tag; beta and stable are manually promoted moving tags. No latest tag or automatic installation.
+
+## Manual promotion infrastructure
+
+The promotion workflow is read-only by default. It requires the full validated develop revision, independently recorded GHCR manifest digest, version and target channel. Publication requires the explicit approval phrase and the matching GitHub environment. Configure required reviewers and restrict environment deployment branches before enabling publication; the workflow cannot enforce repository environment protection settings itself. GitHub manual dispatch requires the workflow to exist on the default branch, so this develop-only implementation is not yet an enabled release path. Do not merge or activate it before review.
+
+The script checks successful candidate CI and exact registry manifest bytes; it publishes the existing manifest without rebuilding. Stable additionally requires the current beta digest. The image's embedded build metadata remains that of the original build (e.g. nightly), not the deployment tag. Version tags refuse an existing different digest; registry administrators or concurrent external writers can still change tags, so use digest pinning for immutable deployments. The two registry tag updates are not atomic; retry the same inputs if only the version tag was written. No beta or stable release is authorized by this infrastructure alone. Manual release gates, licensing review, fresh-install and rollback testing remain required.

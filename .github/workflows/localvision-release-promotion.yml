@@ -1,0 +1,76 @@
+name: LocalVision release promotion
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Target release channel
+        type: choice
+        options: [beta, stable]
+        required: true
+      revision:
+        description: Full validated develop commit SHA
+        type: string
+        required: true
+      digest:
+        description: Exact validated registry manifest digest (sha256:...)
+        type: string
+        required: true
+      version:
+        description: Release version (e.g. 0.1.0-beta.1 or 0.1.0)
+        type: string
+        required: true
+      publish:
+        description: Actually publish tags (unchecked = read-only validation)
+        type: boolean
+        default: false
+      approval:
+        description: For publication, enter PROMOTE BETA or PROMOTE STABLE after release gates are met
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: localvision-release-promotion
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify candidate without publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVISION: ${{ inputs.revision }}
+          DIGEST: ${{ inputs.digest }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: python3 devops/utils/promote_localvision.py
+  publish:
+    needs: validate
+    if: inputs.publish == true
+    environment: ${{ inputs.channel }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Revalidate and promote exact registry manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVISION: ${{ inputs.revision }}
+          DIGEST: ${{ inputs.digest }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          APPROVAL: ${{ inputs.approval }}
+          PUBLISH: 'true'
+        run: python3 devops/utils/promote_localvision.py
