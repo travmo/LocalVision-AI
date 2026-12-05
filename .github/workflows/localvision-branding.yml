@@ -28,6 +28,8 @@ jobs:
         run: dotnet test tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj -c Release
       - name: Benchmark script syntax
         run: python3 -m py_compile devops/utils/benchmark_detection.py devops/utils/compare_detection_benchmarks.py
+      - name: Release promotion helper unit tests
+        run: python3 -m unittest discover -s devops/utils -p test_promote_localvision.py
       - name: Validate dashboard JavaScript and behavior
         run: |
           node --check src/server/wwwroot/assets/telemetry.js
@@ -123,6 +125,8 @@ jobs:
           assert all('sessionId' in b and 'firstMinuteUtc' in b and 'endMinuteExclusiveUtc' in b for b in batches)
           print('Persistent telemetry batches:', len(batches))
           PY
+      - name: Test fresh bind mounts and container replacement
+        run: bash devops/utils/test_docker_install.sh localvision-preview:candidate
       - name: Export validated preview image
         run: |
           set -euo pipefail
