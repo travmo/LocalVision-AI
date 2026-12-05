@@ -159,7 +159,7 @@ RULES AND CONVENTIONS
 			showPreviewImage(fileChooser.files[0]);
 			let images = [fileChooser.files[0]];
 
-			setResultsHtml(`Detecting objects using model ${model_name}...`);
+			setResultsHtml(`Detecting objects using model ${lvExplorerHtml(model_name)}...`);
 			let data = await submitRequest('vision', 'custom/' + model_name, images, null);
             if (data) {
 				showResultsBoundingBoxes(data.predictions);

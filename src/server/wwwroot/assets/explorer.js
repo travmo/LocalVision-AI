@@ -57,6 +57,13 @@ function toggleModelSelection() {
     }
 }
 
+// Encode untrusted values interpolated into fixed HTML or SVG templates.
+function lvExplorerHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[c]);
+}
+
 // Display server and module statuses ==========================================
 
 /**
@@ -74,10 +81,11 @@ function showLogOutput(text, variant) {
         return;
     }
     
-    if (variant)
-        statusElm.innerHTML = "<span class='text-" + variant + "'>" + text + "</span>";
-    else
-        statusElm.innerHTML = "<span>" + text + "</span>";
+    const span = document.createElement("span");
+    if (["warn", "warning", "error", "danger", "success", "info", "muted", "primary"].includes(variant))
+        span.className = "text-" + variant;
+    span.textContent = String(text);
+    statusElm.replaceChildren(span);
 
     if (variant === "warn") {
         // console.warn(text);
@@ -103,17 +111,17 @@ function getProcessingMetadataHtml(data) {
 
     let html = "<table class='timing-table'>";
     if (data.moduleId)
-        html += `<tr><td>Processed by</td><td>${data.moduleId}</td></tr>`;
+        html += `<tr><td>Processed by</td><td>${lvExplorerHtml(data.moduleId)}</td></tr>`;
     if (data.processedBy)
-        html += `<tr><td>Processed on</td><td>${data.processedBy}</td></tr>`;
+        html += `<tr><td>Processed on</td><td>${lvExplorerHtml(data.processedBy)}</td></tr>`;
     if (data.analysisRoundTripMs)
-        html += `<tr><td>API call round trip</td><td>${data.analysisRoundTripMs} ms</td></tr>`;
+        html += `<tr><td>API call round trip</td><td>${lvExplorerHtml(data.analysisRoundTripMs)} ms</td></tr>`;
     if (data.processMs)
-        html += `<tr><td>Processing</td><td>${data.processMs} ms</td></tr>`;
+        html += `<tr><td>Processing</td><td>${lvExplorerHtml(data.processMs)} ms</td></tr>`;
     if (data.inferenceMs)
-        html += `<tr><td>Inference</td><td>${data.inferenceMs} ms</td></tr>`;
+        html += `<tr><td>Inference</td><td>${lvExplorerHtml(data.inferenceMs)} ms</td></tr>`;
     if (data.timestampUTC)
-        html += `<tr><td>Timestamp (UTC)</td><td>${data.timestampUTC}</td></tr>`;
+        html += `<tr><td>Timestamp (UTC)</td><td>${lvExplorerHtml(data.timestampUTC)}</td></tr>`;
     html += "</table>";
 
     return html;
@@ -134,9 +142,9 @@ function displayBaseResults(data) {
     let html = data.success ? "Operation successful" : "Operation failed";
 
     if ('error' in data)
-        html += "<div font=red>" + data.error + "</div>";
+        html += "<div font=red>" + lvExplorerHtml(data.error) + "</div>";
     else if ('message' in data)
-        html += "<div>" + data.message + "</div>";
+        html += "<div>" + lvExplorerHtml(data.message) + "</div>";
 
     html += getProcessingMetadataHtml(data);
 
@@ -166,7 +174,7 @@ function showPredictionSummary(data, sortByConfidence = true) {
                 + "<th>Label</th><th>Confidence</th></tr>";
     for (let i = 0; i < data.predictions.length; i++) {
         let pred = data.predictions[i];
-        html += `<tr><td>${i}</td><td>${pred.label || "Face"}</td>`
+        html += `<tr><td>${i}</td><td>${lvExplorerHtml(pred.label || "Face")}</td>`
                 + `<td>${confidence(pred.confidence)}</td></tr>`;
     }
     html += "</table>";
@@ -363,7 +371,7 @@ function showResultsMasks(predictions, sortByConfidence = true, cutout = false) 
     // Draw the mask
     svg += `
         <image mask="url(#mask)" xmlns:xlink="http://www.w3.org/1999/xlink"
-                xlink:href="${imgElm.src}" width="${imgElm.width}" height="${imgElm.height}"></image>`;
+                xlink:href="${lvExplorerHtml(imgElm.src)}" width="${imgElm.width}" height="${imgElm.height}"></image>`;
 
     let colors = ["179,221,202", "204,223,120", "164,221,239"];
     let colorIndex = 0;
@@ -389,7 +397,7 @@ function showResultsMasks(predictions, sortByConfidence = true, cutout = false) 
         let label = prediction.label || prediction.userid;
         if (label)
             svg += `<text x="${left + width/2}" y="${top + height/2}" dominant-baseline="middle"
-          text-anchor="middle" style="stroke: none; fill:rgba(${color}, 1);font-size:14px">${label || ""}</text>`;
+          text-anchor="middle" style="stroke: none; fill:rgba(${color}, 1);font-size:14px">${lvExplorerHtml(label || "")}</text>`;
     }
 
     svg += `
@@ -454,7 +462,7 @@ function showResultsBoundingBoxes(predictions, sortByConfidence = true) {
     // Draw the mask
     svg += `
         <image mask="url(#mask)" xmlns:xlink="http://www.w3.org/1999/xlink"
-                xlink:href="${imgElm.src}" width="${imgElm.width}" height="${imgElm.height}"></image>`;
+                xlink:href="${lvExplorerHtml(imgElm.src)}" width="${imgElm.width}" height="${imgElm.height}"></image>`;
 
     // Now draw borders around each bounding box
     let colors = ["179,221,202", "204,223,120", "164,221,239"];
@@ -483,7 +491,7 @@ function showResultsBoundingBoxes(predictions, sortByConfidence = true) {
         // label
         let label = prediction.label || prediction.userid;
         if (label)
-            svg += `<text x="${left}" y="${top - lineWidth}" style="stroke: none; fill:rgba(${color}, 1);font-size:12px">${label || ""}</text>`;
+            svg += `<text x="${left}" y="${top - lineWidth}" style="stroke: none; fill:rgba(${color}, 1);font-size:12px">${lvExplorerHtml(label || "")}</text>`;
 
         // Shortcut if there are just too many items
         if (predictions.length > 15) {
@@ -1184,7 +1192,7 @@ async function onBenchmark(fileChooser, model_name, parallelism) {
     }
 
     totalBenchmarkRequests = 0;
-    setResultsHtml("Starting benchmark test using " + mode + " route");
+    setResultsHtml("Starting benchmark test using " + lvExplorerHtml(mode) + " route");
 
     // Perform warmup requests
     for (let i = 0; i < warmupCount; i++) {
