@@ -62,7 +62,9 @@ check_mounts
 curl -fsS --max-time 10 "$base/" | grep -F 'LocalVision AI | Inference Server' > /dev/null
 curl -fsS --max-time 10 "$base/explorer.html" | grep -F 'LocalVision AI | Explorer' > /dev/null
 sample
-docker stop --time 45 "$name"
+docker stop --timeout 75 "$name"
+test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
+test "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false
 # Preserve exact original archive filenames and hashes to prove replacement does not overwrite them.
 sudo python3 - "$root" <<'PY'
 import hashlib,json,sys
@@ -82,7 +84,9 @@ fi
 start
 check_mounts
 sample
-docker stop --time 45 "$name"
+docker stop --timeout 75 "$name"
+test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
+test "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false
 sudo python3 - "$root" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -107,7 +111,9 @@ if [ -n "$baseline" ]; then
     start
     check_mounts
     sample
-    docker stop --time 45 "$name"
+    docker stop --timeout 75 "$name"
+test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
+test "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false
     sudo python3 - "$root" <<'PY'
 import hashlib,json,sys
 from pathlib import Path

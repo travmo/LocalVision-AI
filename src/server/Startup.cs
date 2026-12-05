@@ -109,6 +109,10 @@ namespace CodeProject.AI.Server
 
             services.AddMeshSupport(Configuration);
 
+            // Hosted services stop in reverse registration order. Flush telemetry before
+            // waiting for module shutdown, while the resource sampler is still available.
+            services.AddHostedService<TelemetryArchive>();
+
             services.Configure<TriggersConfig>(Configuration.GetSection(TriggersConfig.TriggersCfgSection));
 
             // Configure the shutdown timeout to 60s instead of 2

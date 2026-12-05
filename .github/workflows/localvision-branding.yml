@@ -154,7 +154,10 @@ jobs:
       - name: Verify telemetry archive survives container shutdown
         run: |
           set -euo pipefail
-          docker stop --time 45 localvision-preview-test
+          # The host has a 60-second shutdown budget; allow Docker additional margin.
+          docker stop --timeout 75 localvision-preview-test
+          test "$(docker inspect -f '{{.State.ExitCode}}' localvision-preview-test)" = 0
+          test "$(docker inspect -f '{{.State.OOMKilled}}' localvision-preview-test)" = false
           mkdir -p /tmp/localvision-archive
           docker cp localvision-preview-test:/etc/codeproject/ai/telemetry-archive-v1/. /tmp/localvision-archive/
           python3 - <<'PY'
