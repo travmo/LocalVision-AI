@@ -194,3 +194,80 @@ jobs:
       - name: Container diagnostics
         if: always()
         run: docker logs --tail 200 localvision-preview-test || true
+
+  security-inventory:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Retrieve the exact validated image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: localvision-preview-${{ github.sha }}
+          path: scan-input
+      - name: Verify exported image integrity
+        run: |
+          set -euo pipefail
+          cd scan-input
+          sha256sum -c SHA256SUMS
+          grep -Fx "revision=$GITHUB_SHA" build-info.txt
+          gunzip localvision-image.tar.gz
+          mkdir -p ../security-report
+      - name: Scan OS and application dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: scan-input/localvision-image.tar
+          scanners: vuln
+          vuln-type: os,library
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: 'false'
+          format: json
+          output: security-report/trivy.json
+          exit-code: '0'
+          version: v0.70.0
+          timeout: 8m
+          cache: 'true'
+      - name: Summarize vulnerability findings
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections,json,os
+          from pathlib import Path
+          report=json.loads(Path("security-report/trivy.json").read_text())
+          results=report.get("Results") or []
+          if not results or not any(r.get("Class")=="os-pkgs" for r in results):
+              raise SystemExit("Expected OS dependency scan results; refusing an empty report")
+          counts=collections.Counter()
+          fixes=collections.Counter()
+          coverage=collections.Counter(r.get("Class","unknown") for r in results)
+          for result in results:
+              for vuln in result.get("Vulnerabilities") or []:
+                  severity=vuln.get("Severity","UNKNOWN").upper()
+                  counts[severity]+=1
+                  if vuln.get("FixedVersion"):
+                      fixes[severity]+=1
+          text=["# Candidate vulnerability inventory",
+                "",f"Source revision: {os.environ['GITHUB_SHA']}",
+                "", "Counts are finding records, not unique CVEs. Findings are report-only pending triage.",
+                "", "| Severity | Findings | Fix version reported |","|---|---:|---:|"]
+          for severity in ("CRITICAL","HIGH","MEDIUM","LOW","UNKNOWN"):
+              text.append(f"| {severity} | {counts[severity]} | {fixes[severity]} |")
+          text.extend(["","Result classes: "+", ".join(f"{k}: {v}" for k,v in sorted(coverage.items())),
+                       "", "A successful scan is not evidence of complete coverage or absence of vulnerabilities."])
+          summary="\n".join(text)+"\n"
+          Path("security-report/summary.md").write_text(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write(summary)
+          print(summary)
+          PY
+      - name: Retain vulnerability findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: localvision-security-${{ github.sha }}
+          path: security-report/
+          if-no-files-found: warn
+          retention-days: 30
