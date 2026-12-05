@@ -242,13 +242,17 @@ jobs:
               raise SystemExit("Expected OS dependency scan results; refusing an empty report")
           counts=collections.Counter()
           fixes=collections.Counter()
+          unique=set()
+          fixable=[]
           coverage=collections.Counter(r.get("Class","unknown") for r in results)
           for result in results:
               for vuln in result.get("Vulnerabilities") or []:
                   severity=vuln.get("Severity","UNKNOWN").upper()
                   counts[severity]+=1
+                  unique.add(vuln.get("VulnerabilityID","unknown"))
                   if vuln.get("FixedVersion"):
                       fixes[severity]+=1
+                      fixable.append((vuln.get("VulnerabilityID","unknown"),vuln.get("PkgName","unknown"),vuln.get("InstalledVersion","unknown"),vuln["FixedVersion"]))
           text=["# Candidate vulnerability inventory",
                 "",f"Source revision: {os.environ['GITHUB_SHA']}",
                 "", "Counts are finding records, not unique CVEs. Findings are report-only pending triage.",
@@ -257,6 +261,11 @@ jobs:
               text.append(f"| {severity} | {counts[severity]} | {fixes[severity]} |")
           text.extend(["","Result classes: "+", ".join(f"{k}: {v}" for k,v in sorted(coverage.items())),
                        "", "A successful scan is not evidence of complete coverage or absence of vulnerabilities."])
+          text.extend(["",f"Unique advisory IDs: {len(unique)}",f"Distinct fixable IDs: {len({row[0] for row in fixable})}","",
+                       "Fixable package findings (all severities):","",
+                       "| Advisory | Package | Installed | Fixed |","|---|---|---|---|"])
+          for row in sorted(set(fixable)):
+              text.append("| "+" | ".join(str(v).replace("|","/").replace("\\n"," ") for v in row)+" |")
           summary="\n".join(text)+"\n"
           Path("security-report/summary.md").write_text(summary)
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:

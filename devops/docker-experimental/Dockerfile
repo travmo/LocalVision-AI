@@ -6,7 +6,13 @@ RUN dotnet publish src/server/Server.csproj -c Release -o /out/server
 RUN dotnet publish modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU -o /out/module/bin
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
-RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 libfreetype6 curl procps && rm -rf /var/lib/apt/lists/*
+# Refresh the installed util-linux package family using the configured Ubuntu repositories.
+# Keep inference-related NuGet dependencies unchanged during this OS security update.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfontconfig1 libfreetype6 curl procps \
+    && apt-get install -y --only-upgrade --no-install-recommends bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux \
+    && dpkg-query -W bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
 COPY LICENCE.md THIRD-PARTY-NOTICES.md /app/licenses/
 COPY modules/ObjectDetectionYOLOv5Net/LICENSE /app/licenses/YOLOv5Net-LICENSE
