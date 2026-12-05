@@ -326,3 +326,28 @@ test("chart hover uses plot hit area, displays recorded values and clears on lea
     hit.handlers.pointerleave();
     assert.match(details.textContent,/Hover or tap/);
 });
+
+test("touch tap retains the selected sample without requiring a long press", async () => {
+    const f=fixture();
+    await f.refresh();
+    const host=f.byId("performance-latency-chart"), svg=host.children[0], details=host.children[1];
+    const hit=svg.children.find(el=>el.tag==="rect" && el.attrs.tabindex==="0");
+    hit.handlers.pointerdown({pointerType:"touch",clientX:733,clientY:80});
+    hit.handlers.pointerup({pointerType:"touch",clientX:733,clientY:80});
+    hit.handlers.pointerleave();
+    assert.match(details.textContent,/Mean: 120 ms/);
+    let prevented=false;
+    svg.handlers.contextmenu({preventDefault(){prevented=true;}});
+    assert.equal(prevented,true);
+    hit.handlers.pointercancel();
+    assert.match(details.textContent,/Hover or tap/);
+});
+test("mobile chart uses taller proportions and fewer time labels", async () => {
+    const f=fixture();
+    f.byId("performance-latency-chart").clientWidth=320;
+    await f.refresh();
+    const svg=f.byId("performance-latency-chart").children[0];
+    assert.equal(svg.attrs.viewBox,"0 0 320 220");
+    assert.equal(svg.children.filter(el=>el.tag==="text" && el.attrs.y==="205").length,3);
+    assert.equal(f.byId("performance-series").children[0].children[0].attrs["data-label"],"Series");
+});

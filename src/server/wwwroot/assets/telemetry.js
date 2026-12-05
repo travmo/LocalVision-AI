@@ -45,11 +45,15 @@
         }
         const ns = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 760 200");
+        const compact = Number.isFinite(host.clientWidth) && host.clientWidth > 0 && host.clientWidth < 520;
+        const width = compact ? Math.max(260,host.clientWidth) : 760;
+        const height = compact ? 220 : 200;
+        svg.setAttribute("viewBox", "0 0 "+width+" "+height);
+        svg.setAttribute("class","lv-performance-plot");
         svg.setAttribute("width", "100%");
         svg.setAttribute("role", "img");
         svg.setAttribute("aria-label", lines.map(line => line.label).join(" and ") + " over the selected time window");
-        const left = 68, right = 744, top = 12, bottom = 166;
+        const left = compact ? 65 : 68, right = width-16, top = 12, bottom = height-34;
         const peak = values.reduce((a,b)=>Math.max(a,b),0);
         const target = Math.max(0.0001, peak * 1.05 / 4);
         const magnitude = Math.pow(10, Math.floor(Math.log10(target)));
@@ -69,9 +73,10 @@
             add("line", {x1:left, x2:right, y1:y(value), y2:y(value), stroke:"currentColor", opacity:0.14});
             add("text", {x:left-8, y:y(value)+4, "text-anchor":"end", fill:"currentColor", "font-size":11}, number(value)+unit);
         }
-        for (let i = 0; i <= 4; i++) {
-            const time = start + (end-start)*i/4;
-            add("text", {x:x(time), y:185, "text-anchor":i===0?"start":i===4?"end":"middle", fill:"currentColor", "font-size":11},
+        const ticks = compact ? 2 : 4;
+        for (let i = 0; i <= ticks; i++) {
+            const time = start + (end-start)*i/ticks;
+            add("text", {x:x(time), y:height-15, "text-anchor":i===0?"start":i===ticks?"end":"middle", fill:"currentColor", "font-size":11},
                 Number(minutes) > 1440 ? new Date(time).toLocaleDateString([], {month:"short",day:"numeric"}) : new Date(time).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
         }
         for (const line of lines) {
@@ -138,9 +143,21 @@
             }
             show(nearest);
         };
-        hit.addEventListener("pointermove",inspect);
-        hit.addEventListener("pointerdown",inspect);
-        hit.addEventListener("pointerleave",()=>reset());
+        let touchSelection = false;
+        hit.addEventListener("pointermove",event=>{
+            if (event.pointerType !== "touch") { touchSelection = false; inspect(event); }
+        });
+        hit.addEventListener("pointerdown",event=>{
+            touchSelection = event.pointerType === "touch";
+            if (!touchSelection) inspect(event);
+        });
+        hit.addEventListener("pointerup",event=>{
+            if (event.pointerType === "touch") { touchSelection = true; inspect(event); }
+        });
+        hit.addEventListener("pointercancel",()=>{ touchSelection = false; reset(); });
+        hit.addEventListener("pointerleave",()=>{ if (!touchSelection) reset(); });
+        svg.addEventListener("contextmenu",event=>event.preventDefault());
+        svg.addEventListener("selectstart",event=>event.preventDefault());
         hit.addEventListener("blur",()=>reset());
         hit.addEventListener("keydown",event=>{
             if(event.key!=="ArrowLeft" && event.key!=="ArrowRight") return;
@@ -150,6 +167,11 @@
         });
         host.append(svg);
         host.append(details);
+    }
+
+    // Keep native table semantics on desktop; mobile CSS displays the same cells as labeled cards.
+    function labelCells(row, labels) {
+        for (let i=0;i<row.children.length;i++) row.children[i].setAttribute("data-label",labels[i]);
     }
 
     function renderStatistics(data, archivedSeries = []) {
@@ -180,6 +202,7 @@
                 cell.textContent = value;
                 row.append(cell);
             }
+            labelCells(row,["Series","Operations","Failures","Average","P95 upper bound","Max"]);
             tbody.append(row);
             addOption(key, false);
         }
@@ -195,6 +218,7 @@
     function renderResources(data) {
         const points = data.points || [];
         const last = points[points.length - 1] || {};
+        byId("performance-collecting").hidden = points.length !== 0;
         byId("performance-cpu").textContent = percent(last.cgroupCpuPercent);
         byId("performance-memory").textContent = memory(last.cgroupMemoryBytes);
         byId("performance-process").textContent = memory(last.workingSetBytes);
@@ -210,6 +234,7 @@
                 cell.textContent = value == null ? "—" : String(value);
                 row.append(cell);
             }
+            labelCells(row,["Module","PID","Uptime","Memory (RSS)","CPU","Observed replacements"]);
             workerTable.append(row);
         }
         byId("performance-workers-empty").hidden = workers.length !== 0;
@@ -358,6 +383,7 @@
                     cell.textContent = value == null ? "—" : String(value);
                     row.append(cell);
                 }
+                labelCells(row,["Module","PID","Baseline","Recent","Growth rate","Change","Covered hours","Assessment"]);
                 body.append(row);
             }
             status.textContent = (data.workers.length ? "Updated " + new Date(data.capturedUtc).toLocaleString()
@@ -415,16 +441,16 @@
                 {label:"Maximum", color:"#e5a33b", value:p=>p.maxMs}
             ], " ms", interval);
             chart("performance-cpu-chart", resourcePoints, captured, minutes, "timestampUtc", [
-                {label:"Cgroup CPU", color:"#36a2eb", value:p=>p.cgroupCpuPercent},
+                {label:"Container CPU", color:"#36a2eb", value:p=>p.cgroupCpuPercent},
                 {label:"Server CPU", color:"#e5a33b", value:p=>p.cpuPercent},
-                {label:"Workers CPU", color:"#5edbcc", value:p=>p.workerCpuPercent}
+                {label:"Workers (total)", color:"#5edbcc", value:p=>p.workerCpuPercent}
             ], "%", interval);
             const memoryPeak = resourcePoints.reduce((peak,p)=>Math.max(peak,...[p.cgroupMemoryBytes,p.workingSetBytes,p.workerWorkingSetBytes].filter(Number.isFinite)),0);
             const memoryDivisor = memoryPeak < 1073741824 ? 1048576 : 1073741824;
             chart("performance-memory-chart", resourcePoints, captured, minutes, "timestampUtc", [
-                {label:"Cgroup memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/memoryDivisor:null},
+                {label:"Container memory", color:"#36a2eb", value:p=>Number.isFinite(p.cgroupMemoryBytes)?p.cgroupMemoryBytes/memoryDivisor:null},
                 {label:"Server memory", color:"#e5a33b", value:p=>Number.isFinite(p.workingSetBytes)?p.workingSetBytes/memoryDivisor:null},
-                {label:"Workers memory", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/memoryDivisor:null}
+                {label:"Workers (total)", color:"#5edbcc", value:p=>Number.isFinite(p.workerWorkingSetBytes)?p.workerWorkingSetBytes/memoryDivisor:null}
             ], memoryDivisor === 1048576 ? " MiB" : " GiB", interval);
             status.textContent = "Updated " + new Date().toLocaleTimeString();
             await refreshMemoryTrends();
@@ -451,6 +477,7 @@
                 cell.textContent = value;
                 row.append(cell);
             }
+            labelCells(row,["Time","Operations","Failures","Average","Max"]);
             body.append(row);
         }
         byId("performance-history-empty").hidden = points.length !== 0;
