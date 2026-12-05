@@ -147,9 +147,83 @@ async function getSystemStatus() {
         gpuMemUsed.innerHTML = (results.data.gpuMemUsage ? gpu : "") + system;
 
         let serverStatus = document.getElementById('serverStatusVerbose');
-        serverStatus.innerHTML = results.data.serverStatus.replace(/[\n\r]+/g, "<br>");
+        serverStatus.textContent = typeof results.data.serverStatus === "string" ? results.data.serverStatus : "Server report unavailable.";
+        renderSystemSummary(serverStatus.textContent);
+        document.getElementById("lv-system-status").textContent = "Updated " + new Date().toLocaleTimeString();
+    } else {
+        document.getElementById("lv-system-status").textContent = "System information unavailable; displayed values may be stale.";
+
     };
 }
+
+// Only known report fields before the private environment-variable section are used.
+const lvSystemFields = {"Server version":"api","Operating System":"os","CPUs":"cpu","Platform":"platform",
+    "Execution Env":"execution",".NET runtime":"runtime","System RAM":"ram","GPU (Primary)":"gpu"};
+function parseSystemSummary(report) {
+    const result = {};
+    const publicReport = String(report).split(/Global Environment variables:/i)[0];
+    for (const line of publicReport.split(/\r?\n/)) {
+        const match = line.match(/^\s*([^:]+):\s*(.*)$/);
+        if (!match || !Object.prototype.hasOwnProperty.call(lvSystemFields,match[1].trim())) continue;
+        const key=lvSystemFields[match[1].trim()];
+        if (!Object.prototype.hasOwnProperty.call(result,key)) result[key]=match[2].trim() || "Unavailable";
+    }
+    return result;
+}
+function renderSystemSummary(report) {
+    const parsed=parseSystemSummary(report);
+    for (const key of Object.values(lvSystemFields))
+        document.getElementById("lv-system-"+key).textContent=parsed[key] || "Unavailable";
+}
+let lvResourcePending=false;
+async function refreshSystemResources() {
+    if (lvResourcePending || document.hidden || !document.getElementById("system-panel").classList.contains("active")) return;
+    lvResourcePending=true;
+    const status=document.getElementById("lv-system-resource-status");
+    try {
+        const response=await fetch(apiServiceUrl+"/v1/server/telemetry/resources?minutes=1",
+            {cache:"no-store",signal:AbortSignal.timeout(10000)});
+        if (!response.ok) throw new Error("HTTP "+response.status);
+        const data=await response.json();
+        const last=data.points?.[data.points.length-1] || {};
+        document.getElementById("lv-system-quota").textContent=Number.isFinite(last.cgroupCpuQuotaCores)
+            ? last.cgroupCpuQuotaCores+" cores" : "Not reported";
+        document.getElementById("lv-system-limit").textContent=Number.isFinite(last.cgroupMemoryLimitBytes)
+            ? Number((last.cgroupMemoryLimitBytes/1073741824).toFixed(2))+" GiB" : "Not reported";
+        status.textContent=data.points?.length ? "System RAM is distinct from container limits. Sampled "+new Date(last.timestampUtc).toLocaleTimeString() : "Awaiting the first resource sample.";
+    } catch { status.textContent="Resource limits unavailable; displayed values may be stale."; }
+    finally { lvResourcePending=false; }
+}
+async function copySystemSummary() {
+    const fields=["lv-build-version","lv-build-channel","lv-build-revision","lv-build-date","lv-system-api","lv-system-os",
+        "lv-system-cpu","lv-system-platform","lv-system-execution","lv-system-runtime","lv-system-ram","lv-system-quota","lv-system-limit","lv-system-gpu"];
+    const text=fields.map(id=>{
+        const el=document.getElementById(id);
+        return el.previousElementSibling.textContent+": "+el.textContent;
+    }).join("\n");
+    const status=document.getElementById("lv-copy-status");
+    try {
+        if(navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+        else {
+            const area=document.createElement("textarea");
+            area.value=text; area.setAttribute("readonly",""); area.style.position="fixed"; area.style.opacity="0";
+            document.body.append(area); area.select();
+            let copied=false;
+            try { copied=document.execCommand("copy"); } finally { area.remove(); }
+            if(!copied) throw new Error("Clipboard unavailable");
+        }
+        status.textContent="System summary copied. Review before sharing.";
+    } catch { status.textContent="Clipboard unavailable. Select and copy the displayed fields manually."; }
+}
+window.addEventListener("DOMContentLoaded",()=>{
+    const tab=document.getElementById("system-tab");
+    if (!tab) return;
+    tab.addEventListener("shown.bs.tab",refreshSystemResources);
+    document.getElementById("lv-copy-diagnostics").addEventListener("click",copySystemSummary);
+    document.addEventListener("visibilitychange",refreshSystemResources);
+    setInterval(refreshSystemResources,60000);
+    void refreshSystemResources();
+});
 
 let lastMenuUpdate = new Date().getTime();
 /**

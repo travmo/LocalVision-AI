@@ -328,3 +328,23 @@ body.explorer #DemoTabsContent .card {
     }
     .dashboard #performance-panel .lv-chart-details { font-size:.83rem; }
 }
+
+/* Structured system information and scoped mobile table/control polish. */
+.dashboard .lv-system-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.9rem; }
+.dashboard .lv-system-grid .card { min-width:0; margin:0; }
+.dashboard .lv-system-fields { display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); gap:.6rem 1rem; margin:1rem 0; }
+.dashboard .lv-system-fields dt { color:var(--lv-muted); font-weight:500; }
+.dashboard .lv-system-fields dd { margin:0; overflow-wrap:anywhere; font-weight:600; }
+.dashboard .lv-system-fields code { color:var(--lv-accent); overflow-wrap:anywhere; }
+.dashboard .lv-system-button { color:var(--lv-accent); border-color:currentColor; background:transparent; }
+.dashboard .lv-system-report { margin-top:.75rem; max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--lv-text); font-size:.78rem; }
+@media(max-width: 768px) { .dashboard .lv-system-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width: 600px) {
+    .dashboard #performance-panel .lv-responsive-table, .dashboard #performance-panel .lv-responsive-table tbody { border:0 !important; }
+    .dashboard #performance-panel .lv-responsive-table thead { border:0 !important; }
+    .dashboard #performance-panel .lv-responsive-table tbody { border-top:0 !important; }
+    .dashboard #performance-panel .lv-history-controls { display:grid !important; grid-template-columns:auto minmax(0,1fr); }
+    .dashboard #performance-panel .lv-history-controls h5 { grid-column:1/-1; margin-bottom:.35rem !important; }
+    .dashboard #performance-panel .lv-history-controls select { width:100% !important; max-width:100%; min-width:0; }
+    .dashboard #performance-panel .lv-history-controls button { grid-column:2; justify-self:start; }
+}

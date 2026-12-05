@@ -44,7 +44,7 @@ function fixture(options = {}) {
             calls.push(url);
             const data = url.endsWith("/memory-trends") ? (options.trends || {capturedUtc, incomplete:false, workers:[]}) : url.includes("/archive?") ? (options.archive || {capturedUtc, intervalSeconds:60, series:[], latency:[], resources:[]}) : url.includes("/history?") ? {capturedUtc, points:options.history || [point]} :
                 url.includes("/resources?") ? {capturedUtc, uptimeSeconds:600, points:options.resources || [resource]} :
-                {visionTotals:options.totals || {requests:12345,successes:12344,failures:1,meanMs:94.5},series:{[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
+                {visionTotals:options.totals || {requests:12345,successes:12344,failures:1,meanMs:94.5},series:options.series || {[options.key || "IPcam-general"]:{requests:4, failures:0, meanMs:120,p95UpperBoundMs:150,maxMs:160}}};
             return {ok:!fail, status:503, json:async()=>data};
         }
     });
@@ -350,4 +350,30 @@ test("mobile chart uses taller proportions and fewer time labels", async () => {
     assert.equal(svg.attrs.viewBox,"0 0 320 220");
     assert.equal(svg.children.filter(el=>el.tag==="text" && el.attrs.y==="205").length,3);
     assert.equal(f.byId("performance-series").children[0].children[0].attrs["data-label"],"Series");
+});
+
+test("empty history series has an explicit disabled placeholder", async () => {
+    const f=fixture({series:{}});
+    await f.refresh();
+    const select=f.byId("performance-model");
+    assert.equal(select.disabled,true);
+    assert.equal(select.value,"");
+    assert.equal(select.children[0].textContent,"No series available");
+    assert.ok(!f.calls.some(url=>url.includes("/history?")));
+});
+test("system summary extracts known fields without copying environment variables", () => {
+    const source=fs.readFileSync(path.join(webroot,"assets/dashboard.js"),"utf8");
+    const start=source.indexOf("const lvSystemFields");
+    const end=source.indexOf("function renderSystemSummary",start);
+    assert.ok(start>=0 && end>start);
+    const context=vm.createContext({});
+    vm.runInContext(source.slice(start,end),context);
+    context.report="Server version: 2.9.6\nOperating System: Linux\nCPUs: Intel\n  8 logical processors\n.NET runtime: 9.0\nGlobal Environment variables:\nOperating System: secret\nTOKEN=private";
+    const result=vm.runInContext("parseSystemSummary(report)",context);
+    assert.equal(result.os,"Linux");
+    assert.equal(result.cpu,"Intel");
+    assert.equal(result.runtime,"9.0");
+    assert.equal(Object.keys(result).length,4);
+    assert.match(html,/id="lv-copy-diagnostics"/);
+    assert.match(html,/Full server report \(private\)/);
 });

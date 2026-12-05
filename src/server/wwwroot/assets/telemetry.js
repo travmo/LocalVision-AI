@@ -211,6 +211,13 @@
             addOption(key, true);
         }
         for (const group of groups) if (group.children.length) select.append(group);
+        if (!keys.length) {
+            const empty = document.createElement("option");
+            empty.value = "";
+            empty.textContent = "No series available";
+            select.append(empty);
+        }
+        select.disabled = keys.length === 0;
         select.value = keys.includes(previous) ? previous : keys.slice().sort(sortSeries)[0] || "";
         byId("performance-empty").hidden = entries.length !== 0;
     }

@@ -20,8 +20,8 @@
     <link rel="stylesheet" type="text/css" href="assets/server.css?v=2.9.3">
 
     <script type="text/javascript" src="assets/server.js?v=2.9.5"></script>
-    <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=10"></script>
+    <script type="text/javascript" src="assets/dashboard.js?v=2.9.4"></script>
+    <script defer src="assets/telemetry.js?v=11"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -64,7 +64,7 @@
     */
     </script>
 
-    <link rel="stylesheet" href="assets/localvision.css?v=4">
+    <link rel="stylesheet" href="assets/localvision.css?v=5">
 </head>
 
 <body class="dark-mode dashboard">
@@ -280,10 +280,10 @@
                             </div>
                             <p id="performance-empty" class="small text-muted">No completed operations yet.</p>
                             <p class="small text-muted">Timing series overlap. Do not add their operation counts or durations together.</p>
-                            <div class="d-flex flex-wrap align-items-center gap-2 mt-4 mb-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-4 mb-2 lv-history-controls">
                                 <h5 class="me-auto mb-0">Performance history</h5>
                                 <label for="performance-model" class="small">Series</label>
-                                <select id="performance-model" class="form-select form-select-sm w-auto"></select>
+                                <select id="performance-model" class="form-select form-select-sm w-auto" disabled><option value="">No series available</option></select>
                                 <label for="performance-window" class="small">Window</label>
                                 <select id="performance-window" class="form-select form-select-sm w-auto">
                                     <option value="60">1 hour</option>
@@ -334,30 +334,49 @@
                 </div>
 
                 <div class="tab-pane fade show" id="system-panel" role="tabpanel" aria-labelledby="system-tab">
-                    <div class="card mb-3">
-                        <div class="card-body sub-panel">
-                            <h2 class="h5">LocalVision AI build information</h2>
-                            <dl class="mb-0">
+                    <div class="lv-system-grid">
+                        <section class="card"><div class="card-body sub-panel">
+                            <h2 class="h5">LocalVision AI</h2>
+                            <dl class="lv-system-fields">
                                 <dt>Application version</dt><dd id="lv-build-version">0.1.0-dev</dd>
                                 <dt>Build channel</dt><dd id="lv-build-channel">Development preview</dd>
                                 <dt>Source revision</dt><dd id="lv-build-revision"><code>unknown</code></dd>
                                 <dt>Build date (UTC)</dt><dd id="lv-build-date">unknown</dd>
+                                <dt>API compatibility</dt><dd id="lv-system-api">Unavailable</dd>
                             </dl>
-                            <p class="text-muted small mb-0">Build channel describes how this image was built, not the Docker tag or the role of this installation. The upstream API compatibility version is shown separately.</p>
-                        </div>
+                            <p class="text-muted small mb-0">Build channel identifies the image build, not the deployment role or Docker tag.</p>
+                        </div></section>
+                        <section class="card"><div class="card-body sub-panel">
+                            <h2 class="h5">Server environment</h2>
+                            <dl class="lv-system-fields">
+                                <dt>Operating system</dt><dd id="lv-system-os">Unavailable</dd>
+                                <dt>Processor</dt><dd id="lv-system-cpu">Unavailable</dd>
+                                <dt>Platform</dt><dd id="lv-system-platform">Unavailable</dd>
+                                <dt>Execution environment</dt><dd id="lv-system-execution">Unavailable</dd>
+                                <dt>.NET runtime</dt><dd id="lv-system-runtime">Unavailable</dd>
+                            </dl>
+                        </div></section>
+                        <section class="card"><div class="card-body sub-panel">
+                            <h2 class="h5">Available resources</h2>
+                            <dl class="lv-system-fields">
+                                <dt>Reported system RAM</dt><dd id="lv-system-ram">Unavailable</dd>
+                                <dt>Container CPU quota</dt><dd id="lv-system-quota">Awaiting sample</dd>
+                                <dt>Container memory limit</dt><dd id="lv-system-limit">Awaiting sample</dd>
+                                <dt>Detected primary GPU</dt><dd id="lv-system-gpu">Unavailable</dd>
+                            </dl>
+                            <p class="small text-muted mb-0" id="lv-system-resource-status">System RAM is distinct from container limits.</p>
+                        </div></section>
+                        <section class="card"><div class="card-body sub-panel">
+                            <h2 class="h5">Diagnostics</h2>
+                            <p class="small text-muted">Copy a limited system summary for troubleshooting. Review before sharing. The full report can contain environment variables and private configuration.</p>
+                            <button id="lv-copy-diagnostics" class="btn btn-sm btn-outline-secondary lv-system-button" type="button">Copy system summary</button>
+                            <div class="small text-muted mt-2" id="lv-copy-status" aria-live="polite"></div>
+                            <details class="lv-performance-notes mt-3"><summary>Full server report (private)</summary>
+                                <pre id="serverStatusVerbose" class="server-summary lv-system-report">Server summary loading...</pre>
+                            </details>
+                        </div></section>
                     </div>
-                    <div class="card">
-                        <div class="card-body sub-panel" style="position: relative;">
-                            <div style="float:right;cursor: pointer;" onclick="copyToClipboard('serverStatusVerbose')" title="Copy to clipboard">
-                                <svg stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round"
-                                     stroke-linejoin="round" class="h-4 w-4" height="1em" width="1em" xmlns="http://www.w3.org/2000/svg">
-                                     <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-                                     <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
-                                </svg>
-                            </div>
-                            <div id="serverStatusVerbose" class='server-summary'>Server summary loading...</div>
-                        </div>
-                    </div>
+                    <p class="small text-muted mt-2" id="lv-system-status" aria-live="polite">Waiting for server information.</p>
                 </div>
 
                 <div class="tab-pane fade show" id="logs-panel" role="tabpanel" aria-labelledby="logs-tab">
