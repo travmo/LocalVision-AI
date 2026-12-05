@@ -28,10 +28,20 @@ jobs:
           mkdir -p nuget-audit
           for component in server module; do
             if [ "$component" = server ]; then project=src/server/Server.csproj; else project=modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj; fi
-            dotnet package list --project "$project" --no-restore --include-transitive --format json --output-version 1 > "nuget-audit/$component-packages.json"
-            dotnet package list --project "$project" --no-restore --include-transitive --vulnerable --source https://api.nuget.org/v3/index.json --format json --output-version 1 > "nuget-audit/$component-advisories.json"
+            echo "Auditing $component: $project"
+            if ! dotnet package list --project "$project" --no-restore --include-transitive --format json --output-version 1 > "nuget-audit/$component-packages.json"; then
+              cat "nuget-audit/$component-packages.json"
+              exit 1
+            fi
+            if ! dotnet package list --project "$project" --no-restore --include-transitive --vulnerable --format json --output-version 1 > "nuget-audit/$component-advisories.json"; then
+              cat "nuget-audit/$component-advisories.json"
+              exit 1
+            fi
+            python3 -m json.tool "nuget-audit/$component-advisories.json" >/dev/null
+            cat "nuget-audit/$component-advisories.json"
           done
       - name: Retain resolved NuGet audit evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: localvision-nuget-${{ github.sha }}
