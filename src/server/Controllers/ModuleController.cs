@@ -119,7 +119,7 @@ namespace CodeProject.AI.Server.Controllers
             {
                 if (downloadDirPath is not null)
                 {
-                    try { File.Delete(downloadDirPath); }
+                    try { System.IO.File.Delete(downloadDirPath); }
                     catch (IOException) { _logger.LogWarning("Unable to remove temporary module upload."); }
                     catch (UnauthorizedAccessException) { _logger.LogWarning("Unable to remove temporary module upload."); }
                 }

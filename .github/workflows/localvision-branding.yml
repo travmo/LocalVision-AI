@@ -23,6 +23,7 @@ jobs:
       - name: Build YOLOv5 .NET for CPU
         run: dotnet build modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU
       - name: Independently audit resolved NuGet dependencies
+        id: nuget_audit
         env:
           GpuType: CPU
         run: |
@@ -43,7 +44,7 @@ jobs:
             cat "nuget-audit/$component-advisories.json"
           done
       - name: Retain resolved NuGet audit evidence
-        if: always()
+        if: always() && steps.nuget_audit.outcome != 'skipped' && steps.nuget_audit.outcome != ''
         uses: actions/upload-artifact@v4
         with:
           name: localvision-nuget-${{ github.sha }}
