@@ -21,7 +21,7 @@
 
     <script type="text/javascript" src="assets/server.js?v=2.9.5"></script>
     <script type="text/javascript" src="assets/dashboard.js?v=2.9.3"></script>
-    <script defer src="assets/telemetry.js?v=8"></script>
+    <script defer src="assets/telemetry.js?v=9"></script>
     <script type="text/javascript">
     window.addEventListener('DOMContentLoaded', function (event) {
 
@@ -64,7 +64,7 @@
     */
     </script>
 
-    <link rel="stylesheet" href="assets/localvision.css?v=2">
+    <link rel="stylesheet" href="assets/localvision.css?v=3">
 </head>
 
 <body class="dark-mode dashboard">
@@ -317,7 +317,7 @@
                                     <div id="performance-memory-chart" class="small">Waiting for samples</div>
                                 </div></div>
                             </div>
-                            <p class="small text-muted">Hover over a sample to see its value and time. Gaps indicate missing measurements.</p>
+                            <p class="small text-muted">Hover or tap near a sample to see its recorded time and values below the chart. Keyboard: focus the plot and use the arrow keys. Gaps indicate missing measurements.</p>
                             <p class="small text-muted" id="performance-history-resolution"></p>
                             <p class="small text-muted" id="performance-export-status" aria-live="polite">CSV uses original minute samples, not graph averages. Timestamps are UTC; missing values are blank.</p>
                             <p class="small text-muted">Latest 12 populated intervals in the selected window. Graphs combine available archived and live measurements; startup statistics and worker status remain current-session only.</p>

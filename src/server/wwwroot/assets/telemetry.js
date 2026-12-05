@@ -90,7 +90,66 @@
                 previous = current;
             }
         }
+        // A full plot-width hit area works in Safari without relying on tiny native SVG title targets.
+        const hoverable = samples.filter(s => lines.some(line => Number.isFinite(line.value(s.point))))
+            .sort((a,b)=>a.time-b.time);
+        const cursor = add("line",{x1:left,x2:left,y1:top,y2:bottom,stroke:"currentColor",
+            "stroke-dasharray":"4 3",opacity:0,"pointer-events":"none"});
+        const hit = add("rect",{x:left,y:top,width:right-left,height:bottom-top,fill:"transparent",
+            "pointer-events":"all",tabindex:0,"aria-label":"Explore recorded chart samples using left and right arrow keys"});
+        const details = document.createElement("div");
+        details.className = "lv-chart-details";
+        const hint = "Hover or tap near a sample to inspect it.";
+        details.textContent = hint;
+        let index = -1;
+        const reset = (message = hint) => {
+            index = -1;
+            cursor.setAttribute("opacity","0");
+            details.textContent = message;
+        };
+        const show = i => {
+            const sample = hoverable[i];
+            if (!sample) { reset(); return; }
+            index = i;
+            cursor.setAttribute("x1",String(x(sample.time)));
+            cursor.setAttribute("x2",String(x(sample.time)));
+            cursor.setAttribute("opacity","0.65");
+            details.textContent = new Date(sample.time).toLocaleString() + " · " + lines.map(line => {
+                const value = line.value(sample.point);
+                return line.label + ": " + (Number.isFinite(value) ? number(value)+unit : "—");
+            }).join(" · ");
+        };
+        const inspect = event => {
+            const matrix = svg.getScreenCTM();
+            if (!matrix) return;
+            const pointer = svg.createSVGPoint();
+            pointer.x = event.clientX; pointer.y = event.clientY;
+            const position = pointer.matrixTransform(matrix.inverse());
+            if (position.x < left || position.x > right || position.y < top || position.y > bottom) { reset(); return; }
+            const time = start + (position.x-left)/(right-left)*(end-start);
+            let lo=0, hi=hoverable.length;
+            while(lo<hi) { const mid=(lo+hi)>>>1; if(hoverable[mid].time<time) lo=mid+1; else hi=mid; }
+            let nearest = Math.min(lo,hoverable.length-1);
+            if(nearest>0 && Math.abs(hoverable[nearest-1].time-time)<Math.abs(hoverable[nearest].time-time)) nearest--;
+            // Do not imply a value exists in a large gap. Allow a small visual hit tolerance.
+            const tolerance = Math.max(intervalSeconds*750,(end-start)*8/(right-left));
+            if (!hoverable[nearest] || Math.abs(hoverable[nearest].time-time)>tolerance) {
+                reset("No recorded sample near this time."); return;
+            }
+            show(nearest);
+        };
+        hit.addEventListener("pointermove",inspect);
+        hit.addEventListener("pointerdown",inspect);
+        hit.addEventListener("pointerleave",()=>reset());
+        hit.addEventListener("blur",()=>reset());
+        hit.addEventListener("keydown",event=>{
+            if(event.key!=="ArrowLeft" && event.key!=="ArrowRight") return;
+            event.preventDefault();
+            show(index<0 ? (event.key==="ArrowLeft"?hoverable.length-1:0) :
+                Math.max(0,Math.min(hoverable.length-1,index+(event.key==="ArrowLeft"?-1:1))));
+        });
         host.append(svg);
+        host.append(details);
     }
 
     function renderStatistics(data, archivedSeries = []) {

@@ -21,6 +21,8 @@ function fixture(options = {}) {
         replaceChildren() { this.children = []; this.textContent = ""; if (this.tag === "select") this.value = ""; }
         setAttribute(key, val) { this.attrs[key] = val; }
         addEventListener(key, fn) { this.handlers[key] = fn; }
+        getScreenCTM() { return {inverse:()=>({})}; }
+        createSVGPoint() { return {x:0,y:0,matrixTransform(){return {x:this.x,y:this.y};}}; }
     }
     const byId = id => {
         assert.ok(html.includes('id="' + id + '"'), "Missing HTML element " + id);
@@ -304,4 +306,21 @@ test("small memory values display in MiB", async () => {
     const f=fixture();
     await f.refresh();
     assert.equal(f.byId("performance-process").textContent,"256 MiB");
+});
+
+test("chart hover uses plot hit area, displays recorded values and clears on leave", async () => {
+    const f=fixture();
+    await f.refresh();
+    const host=f.byId("performance-latency-chart"), svg=host.children[0], details=host.children[1];
+    const hit=svg.children.find(el=>el.tag==="rect" && el.attrs.tabindex==="0");
+    assert.ok(hit);
+    hit.handlers.pointermove({clientX:733,clientY:80});
+    assert.match(details.textContent,/Mean: 120 ms/);
+    assert.match(details.textContent,/Maximum: 160 ms/);
+    hit.handlers.pointermove({clientX:300,clientY:80});
+    assert.match(details.textContent,/No recorded sample/);
+    hit.handlers.keydown({key:"ArrowRight",preventDefault(){}});
+    assert.match(details.textContent,/Mean: 120 ms/);
+    hit.handlers.pointerleave();
+    assert.match(details.textContent,/Hover or tap/);
 });

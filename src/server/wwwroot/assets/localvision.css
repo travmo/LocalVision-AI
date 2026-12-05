@@ -297,3 +297,6 @@ body.explorer #DemoTabsContent .card {
 .dashboard #performance-panel :is(select, optgroup, option) { color:var(--lv-text); background-color:var(--lv-surface); }
 .dashboard #performance-panel .text-muted { color:var(--lv-muted) !important; }
 .dashboard #performance-panel svg text { font-size:12px; }
+
+.dashboard .lv-chart-details { min-height:2.6em; padding:.35rem .5rem; border:1px solid var(--lv-line); border-radius:6px; color:var(--lv-text); background:var(--lv-raised); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.dashboard #performance-panel svg rect[tabindex]:focus-visible { outline:2px solid var(--lv-accent); outline-offset:2px; }
