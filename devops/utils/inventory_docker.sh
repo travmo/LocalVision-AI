@@ -23,7 +23,7 @@ docker run --rm --network none --entrypoint /bin/sh "$image" -c '
     dpkg-query -W -f="\${binary:Package}\t\${Version}\t\${source:Package}\t\${source:Version}\t\${Architecture}\n" > /tmp/lv-os-source.tsv
     tab=$(printf "\t")
     while IFS="$tab" read -r package version source source_version architecture; do
-        doc="/usr/share/doc/\${package%%:*}/copyright"
+        doc="/usr/share/doc/${package%%:*}/copyright"
         if [ -f "$doc" ]; then
             resolved=$(readlink -f "$doc")
         else
@@ -69,6 +69,7 @@ with tarfile.open(out/"installed-license-evidence.tar.gz", "r:gz") as archive:
 missing = [row[0] for row in source_rows if row[5] == "MISSING" or row[5].lstrip("/") not in evidence]
 print("OS source identities:", len({(row[2], row[3]) for row in source_rows}), "; binary packages:", len(source_rows))
 print("OS copyright evidence unresolved:", ", ".join(missing) if missing else "none")
+assert len(missing) < len(source_rows), "No OS copyright evidence resolved; investigate collection rather than treating an empty match as valid"
 (out/"os-copyright-unresolved.txt").write_text("".join(name + "\n" for name in missing))
 assert (out/"os-release.txt").stat().st_size
 
