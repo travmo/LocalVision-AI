@@ -118,7 +118,7 @@ namespace CodeProject.AI.Server.Modules
 
             var tasks = new List<Task>();
             foreach (var module in _installedModules.Values)
-                tasks.Add(KillProcess(module));
+                tasks.Add(ProcessService.KillProcess(module, true, cancellationToken));
 
             await Task.WhenAll(tasks).ConfigureAwait(false);
 

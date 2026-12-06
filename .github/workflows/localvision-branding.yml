@@ -162,7 +162,11 @@ jobs:
         run: |
           set -euo pipefail
           # The host has a 60-second shutdown budget; allow Docker additional margin.
+          stop_started=$(date +%s)
           docker stop --timeout 75 localvision-preview-test
+          echo "Container shutdown elapsed seconds: $(( $(date +%s) - stop_started ))"
+          docker logs localvision-preview-test > /tmp/localvision-shutdown.log 2>&1
+          grep -F 'Host shutdown: waiting at most 5 seconds for module quit acknowledgement' /tmp/localvision-shutdown.log
           test "$(docker inspect -f '{{.State.ExitCode}}' localvision-preview-test)" = 0
           test "$(docker inspect -f '{{.State.OOMKilled}}' localvision-preview-test)" = false
           mkdir -p /tmp/localvision-archive

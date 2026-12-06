@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
@@ -278,7 +279,12 @@ namespace CodeProject.AI.Server.Modules
         /// </summary>
         /// <param name="module">The module for the process to be killed</param>
         /// <returns>true on success</returns>
-        public async Task<bool> KillProcess(ModuleConfig module)
+        public Task<bool> KillProcess(ModuleConfig module)
+            => KillProcess(module, false, CancellationToken.None);
+
+        /// <summary>Stops a module; host shutdown uses a shorter quit acknowledgement budget.</summary>
+        public async Task<bool> KillProcess(ModuleConfig module, bool hostShutdown,
+                                            CancellationToken cancellationToken)
         {
             if (module is null || string.IsNullOrWhiteSpace(module.ModuleId))
                 return false;
@@ -311,8 +317,17 @@ namespace CodeProject.AI.Server.Modules
                 // Send a 'Quit' request but give it time to wrap things up before we step in further
                 var payload = new RequestPayload("Quit");
                 payload.SetValue("moduleId", module.ModuleId);
-                await _queueServices.SendRequestAsync(module.LaunchSettings!.Queue!, 
-                                                      new BackendRequest(payload))
+                using var quitBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                if (hostShutdown)
+                {
+                    // The HTTP listener may already be stopping, so a worker may be unable
+                    // to acknowledge Quit. Do not consume the normal inference timeout.
+                    quitBudget.CancelAfter(TimeSpan.FromSeconds(5));
+                    _logger.LogInformation("Host shutdown: waiting at most 5 seconds for module quit acknowledgement");
+                }
+
+                await _queueServices.SendRequestAsync(module.LaunchSettings!.Queue!,
+                                                      new BackendRequest(payload), quitBudget.Token)
                                     .ConfigureAwait(false);
 
                 _logger.LogInformation($"Shutdown request for {process.ProcessName}/{module.ModuleId} complete: Waiting for cleanup...");
@@ -320,8 +335,26 @@ namespace CodeProject.AI.Server.Modules
                 int shutdownServerDelaySecs = _moduleSettings.DelayAfterStoppingModulesSecs;
                 if (shutdownServerDelaySecs > 0)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(shutdownServerDelaySecs))
-                              .ConfigureAwait(false);
+                    if (hostShutdown)
+                    {
+                        // Finish immediately if the worker exits; otherwise preserve the
+                        // configured cleanup grace, capped during host shutdown.
+                        using var cleanupBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        cleanupBudget.CancelAfter(TimeSpan.FromSeconds(Math.Min(shutdownServerDelaySecs, 5)));
+                        try
+                        {
+                            await process.WaitForExitAsync(cleanupBudget.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (cleanupBudget.IsCancellationRequested)
+                        {
+                            // Fall through to the existing forced-exit fallback.
+                        }
+                    }
+                    else
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(shutdownServerDelaySecs))
+                                  .ConfigureAwait(false);
+                    }
                 }
 
                 try
@@ -334,8 +367,17 @@ namespace CodeProject.AI.Server.Modules
                         Stopwatch stopWatch = Stopwatch.StartNew();
                         _logger.LogDebug($"Waiting for {module.ModuleId} to end.");
         
-                        await process.WaitForExitAsync().ConfigureAwait(false);
-        
+                        if (hostShutdown)
+                        {
+                            using var exitBudget = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                            await process.WaitForExitAsync(exitBudget.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await process.WaitForExitAsync().ConfigureAwait(false);
+                        }
+                        hasExited = true;
+
                         stopWatch.Stop();
                         _logger.LogDebug($"{module.ModuleId} ended after {stopWatch.ElapsedMilliseconds} ms");
                     }
