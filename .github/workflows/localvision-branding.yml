@@ -43,6 +43,8 @@ jobs:
             python3 -m json.tool "nuget-audit/$component-advisories.json" >/dev/null
             cat "nuget-audit/$component-advisories.json"
           done
+      - name: Collect restored NuGet license evidence
+        run: python3 devops/utils/collect_nuget_licenses.py --cache "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --audit nuget-audit
       - name: Retain resolved NuGet audit evidence
         if: always() && steps.nuget_audit.outcome != 'skipped' && steps.nuget_audit.outcome != ''
         uses: actions/upload-artifact@v4

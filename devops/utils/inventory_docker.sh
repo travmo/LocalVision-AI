@@ -14,6 +14,11 @@ docker run --rm --network none --entrypoint /bin/sh "$image" -c 'dpkg-query -W -
 docker run --rm --network none --entrypoint dotnet "$image" --list-runtimes > "$out/dotnet-runtimes.txt"
 docker run --rm --network none --entrypoint /bin/sh "$image" -c 'find /app -type f \( -name "*.so" -o -name "*.so.*" -o -name "*.dll" -o -name "*.onnx" -o -name "*.pt" -o -iname "*license*" -o -iname "*notice*" \) -print' | LC_ALL=C sort > "$out/runtime-files.txt"
 docker run --rm --network none --entrypoint /bin/sh "$image" -c 'find /usr/share/doc /usr/share/dotnet /app -type f \( -iname "*license*" -o -iname "*notice*" -o -name copyright \) -print' | LC_ALL=C sort > "$out/notice-paths.txt"
+# Preserve actual installed copyright/license files, not just their path names.
+docker run --rm --network none --entrypoint /bin/sh "$image" -c '
+    find /usr/share/doc /usr/share/dotnet /app -type f \\( -iname "*license*" -o -iname "*licence*" -o -iname "*notice*" -o -name copyright \\) -print0 |
+        tar --null -T - -czf -
+' > "$out/installed-license-evidence.tar.gz"
 python3 - "$out" <<'PY'
 import json, sys
 from pathlib import Path
