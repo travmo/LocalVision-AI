@@ -67,6 +67,11 @@ jobs:
           node --check src/server/wwwroot/assets/explorer.js
           node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
           node --check src/server/wwwroot/assets/dashboard.js
+          node --check src/server/wwwroot/assets/server.js
+          if grep -Eiq '@import[[:space:]]+url\([^)]*https?://|fonts\.googleapis\.com|fonts\.gstatic\.com' src/server/wwwroot/assets/*.css; then
+            echo "Unexpected external stylesheet or font dependency"
+            exit 1
+          fi
           node --test tests/QueueServiceTests/dashboard-security.test.cjs
           node --test tests/QueueServiceTests/explorer-security.test.cjs
 

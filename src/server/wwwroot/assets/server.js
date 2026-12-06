@@ -84,7 +84,7 @@ function toggleColourMode() {
     if (_darkMode) {
         document.body.classList.add("dark-mode");
         colourModeToggle.innerHTML = "☀️"; 
-        bootstrapCss.href = "assets/bootstrap-dark.min.css";
+        bootstrapCss.href = "assets/bootstrap-dark.min.css?v=lv1";
     }
     else {
         document.body.classList.remove("dark-mode");
