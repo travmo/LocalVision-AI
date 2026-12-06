@@ -119,6 +119,7 @@ THE SOFTWARE.
 
 ### Popper 2.9.2 (Bootstrap 5.0.2 release lockfile)
 https://github.com/twbs/bootstrap/blob/v5.0.2/package-lock.json
+https://github.com/floating-ui/floating-ui/blob/v2.9.2/LICENSE.md
 
 The MIT License (MIT)
 
