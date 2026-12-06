@@ -1,0 +1,71 @@
+name: Collect frozen beta Skia native dependency sources
+on:
+  push:
+    branches: [beta-source-evidence]
+    paths: ['.github/workflows/beta-skia-dependencies.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-skia-dependencies
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Retrieve frozen candidate native-source evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p prior evidence/{archives,logs}
+          gh run download 47713710243 --repo travmo/LocalVision-AI --name frozen-beta-native-source-evidence --dir prior
+          (cd prior && sha256sum -c SHA256SUMS)
+          skia=30b08b827c7c8ab154818f4dbe26a984a9a371da
+          sharp=7af1d0840a381c0ce7ef2877454a88dbb2949686
+          tar -xOf "prior/archives/skia-$skia.tar.gz" "skia-$skia/DEPS" > evidence/skia-DEPS.txt
+          tar -xOf "prior/archives/skiasharp-$sharp.tar.gz" "skiasharp-$sharp/native/linux/build.cake" > evidence/linux-build.cake
+          # Select explicitly bundled libraries from the pinned Linux build recipe,
+          # plus piex; this is not a complete binary-level license classification.
+          python3 - <<'PY' > evidence/selected-dependencies.tsv
+          import re, pathlib
+          deps = pathlib.Path("evidence/skia-DEPS.txt").read_text()
+          names = ("expat", "freetype", "libjpeg-turbo", "libpng", "libwebp", "zlib", "piex")
+          for name in names:
+              match = re.search(r'"third_party/externals/' + re.escape(name) + r'"\s*:\s*"([^"@]+)@([0-9a-f]{40})"', deps)
+              assert match, name
+              print(name, *match.groups(), sep="\t")
+          PY
+      - name: Fetch and verify pinned Git sources
+        run: |
+          set -euo pipefail
+          printf 'component\tcommit\tstatus\n' > evidence/results.tsv
+          while IFS=$'\t' read -r name url sha; do
+            [[ "$name" =~ ^[a-z0-9-]+$ ]]
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$url" == https://*.googlesource.com/* || "$url" == https://github.com/* ]]
+            dest="$RUNNER_TEMP/skia-source-$name"
+            mkdir -p "$dest"
+            if (cd "$dest" && git init -q && git remote add origin "$url" && timeout 180 git -c protocol.file.allow=never fetch --depth=1 --no-tags origin "$sha" && test "$(git rev-parse FETCH_HEAD)" = "$sha" && git archive --format=tar.gz --prefix="$name-$sha/" FETCH_HEAD > "$GITHUB_WORKSPACE/evidence/archives/$name-$sha.tar.gz" && git ls-tree -r FETCH_HEAD > "$GITHUB_WORKSPACE/evidence/logs/$name-tree.txt") > "evidence/logs/$name.log" 2>&1; then
+              printf '%s\t%s\tverified_git_commit\n' "$name" "$sha" >> evidence/results.tsv
+            else
+              rm -f "evidence/archives/$name-$sha.tar.gz"
+              printf '%s\t%s\tunavailable\n' "$name" "$sha" >> evidence/results.tsv
+            fi
+            rm -rf "$dest"
+          done < evidence/selected-dependencies.tsv
+          cat evidence/results.tsv
+          (cd evidence && find archives -type f -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - name: Retain pinned source archives
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-beta-skia-dependency-sources
+          path: evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Report unavailable sources
+        run: |
+          test "$(grep -c $'\tverified_git_commit$' evidence/results.tsv)" -eq 7
