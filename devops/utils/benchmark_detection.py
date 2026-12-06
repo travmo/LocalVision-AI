@@ -13,7 +13,7 @@ import urllib.request
 import urllib.parse
 import uuid
 
-def request(base, model, image, confidence, timeout):
+def request(base, model, image, confidence, timeout, opener=None):
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"min_confidence\"\r\n\r\n{confidence}\r\n"
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"sample.jpg\"\r\n"
@@ -22,7 +22,7 @@ def request(base, model, image, confidence, timeout):
     req = urllib.request.Request(url, data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     start = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        with (opener.open if opener is not None else urllib.request.urlopen)(req, timeout=timeout) as response:
             result = json.load(response)
         elapsed = (time.perf_counter() - start) * 1000
         if result.get("success") is not True:
