@@ -301,18 +301,22 @@ namespace CodeProject.AI.Server.Modules
             if (processStatus is not null)
                 processStatus.Status = ProcessStatusType.Stopping;
 
-            bool hasExited = true;
+            bool hasExited;
             try
             {
                 hasExited = process.HasExited;
             }
-            catch
+            catch (Exception ex)
             {
+                // Unknown is not stopped. Do not lose the registered process or
+                // permit a replacement while its exit cannot be established.
+                _logger.LogError(ex, "Unable to establish exit state for {ModuleId}", module.ModuleId);
+                return false;
             }
 
             if (!hasExited)
             {
-                _logger.LogInformation($"Sending shutdown request to {process.ProcessName}/{module.ModuleId}");
+                _logger.LogInformation($"Sending shutdown request to {module.ModuleId}");
                   
                 // Send a 'Quit' request but give it time to wrap things up before we step in further
                 var payload = new RequestPayload("Quit");
@@ -326,9 +330,16 @@ namespace CodeProject.AI.Server.Modules
                     _logger.LogInformation("Host shutdown: waiting at most 5 seconds for module quit acknowledgement");
                 }
 
-                await _queueServices.SendRequestAsync(module.LaunchSettings!.Queue!,
-                                                      new BackendRequest(payload), quitBudget.Token)
-                                    .ConfigureAwait(false);
+                try
+                {
+                    await _queueServices.SendRequestAsync(module.LaunchSettings!.Queue!,
+                                                          new BackendRequest(payload), quitBudget.Token)
+                                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Quit request failed for {ModuleId}; continuing stop", module.ModuleId);
+                }
 
                 _logger.LogInformation($"Shutdown request for {process.ProcessName}/{module.ModuleId} complete: Waiting for cleanup...");
 
@@ -348,6 +359,10 @@ namespace CodeProject.AI.Server.Modules
                         catch (OperationCanceledException) when (cleanupBudget.IsCancellationRequested)
                         {
                             // Fall through to the existing forced-exit fallback.
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Cleanup wait failed for {ModuleId}; checking exit", module.ModuleId);
                         }
                     }
                     else
@@ -393,11 +408,11 @@ namespace CodeProject.AI.Server.Modules
                     _logger.LogError("Error is: " + ex.Message);
                     _logger.LogError(ex.StackTrace);
                 }
-                finally
+                // Kill may race with natural exit. Recheck before claiming success.
+                if (!hasExited)
                 {
-                    Console.WriteLine("Removing module from Processes list");
-                    _runningProcesses.TryRemove(module.ModuleId, out process);
-                    process?.Dispose();
+                    try { hasExited = process.HasExited; }
+                    catch (Exception) { }
                 }
             }
             else
@@ -406,14 +421,27 @@ namespace CodeProject.AI.Server.Modules
                 _logger.LogInformation($"{module.ModuleId} has left the building");
             }
 
-            if (hasExited && processStatus is not null)
-                processStatus.Status = ProcessStatusType.Stopped;
+            if (hasExited)
+            {
+                // Remove only this process, never a replacement registered under
+                // the same module ID. A natural-exit callback may already have removed it.
+                if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process)))
+                {
+                    if (processStatus is not null)
+                        processStatus.Status = ProcessStatusType.Stopped;
+                }
+                process.Dispose();
+            }
+            else
+            {
+                _logger.LogError("Module {ModuleId} has not confirmed exit; retaining process registration", module.ModuleId);
+            }
 
             // fire the event
             if (OnModuleStateChange != null)
                 await OnModuleStateChange(module);
 
-            return true;
+            return hasExited;
         }
 
         /// <summary>
@@ -539,7 +567,12 @@ namespace CodeProject.AI.Server.Modules
                 process.ErrorDataReceived  += SendErrorToLog;
                 process.Exited             += ModuleExecutionComplete;
 
-                _runningProcesses.TryAdd(module.ModuleId, process);
+                if (!_runningProcesses.TryAdd(module.ModuleId, process))
+                {
+                    process.Dispose();
+                    _logger.LogWarning("A process is already registered for {ModuleId}; refusing duplicate launch", module.ModuleId);
+                    return false;
+                }
 
                 // Start the process
                 _logger.LogTrace($"Starting {Text.ShrinkPath(process.StartInfo.FileName, 50)} {Text.ShrinkPath(process.StartInfo.Arguments, 50)}");
@@ -555,6 +588,8 @@ namespace CodeProject.AI.Server.Modules
 
                 if (!process.Start())
                 {
+                    _runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process));
+                    process.Dispose();
                     process = null;
                     processStatus.Status = ProcessStatusType.FailedStart;
                 }
@@ -582,6 +617,20 @@ namespace CodeProject.AI.Server.Modules
             catch (Exception ex)
             {
                 processStatus.Status = ProcessStatusType.FailedStart;
+                if (process is not null)
+                {
+                    bool registeredProcessStarted;
+                    try { _ = process.Id; registeredProcessStarted = true; }
+                    catch (InvalidOperationException) { registeredProcessStarted = false; }
+                    if (!registeredProcessStarted)
+                    {
+                        _runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process));
+                        process.Dispose();
+                    }
+                    // If startup failed after launch, retain the process so an
+                    // explicit stop can clean it up before another launch.
+                    process = null;
+                }
 
                 _logger.LogError(ex, $"Error trying to start {module.Name} ({module.LaunchSettings!.FilePath})");
                 _logger.LogError("Error is: " + ex.Message);
@@ -599,9 +648,8 @@ namespace CodeProject.AI.Server.Modules
 #endif
             }
 
-            if (process is null)
-                _runningProcesses.TryRemove(module.ModuleId, out _);
-
+            // Failed startup cleanup is identity-specific. A concurrent
+            // replacement must not be removed by this attempt.
             // fire the event
             if (OnModuleStateChange != null)
                 await OnModuleStateChange(module);
@@ -634,7 +682,8 @@ namespace CodeProject.AI.Server.Modules
             if (_runningProcesses.TryGetValue(module.ModuleId, out Process? process) && process != null)
             {
                 status.Status = ProcessStatusType.Stopping;
-                await KillProcess(module).ConfigureAwait(false);
+                if (!await KillProcess(module).ConfigureAwait(false))
+                    return false;
                 status.Status = ProcessStatusType.Stopped;
             }
             else
@@ -869,15 +918,15 @@ namespace CodeProject.AI.Server.Modules
                     return;
                 }
 
-                TryGetProcessStatus(moduleId, out ProcessStatus? processStatus);           
-                if (processStatus is not null)
-                    processStatus.Status = ProcessStatusType.Stopped;
-
-                _logger.LogInformation($"** Module {moduleId} has shutdown");
-
-                // Remove this from the list of running processes
-                if (_runningProcesses.TryGetValue(moduleId, out _))
-                    _runningProcesses.TryRemove(moduleId, out _);
+                // An exit notification for an older worker must not remove a
+                // replacement process or mark it stopped.
+                if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(moduleId, process)))
+                {
+                    TryGetProcessStatus(moduleId, out ProcessStatus? processStatus);
+                    if (processStatus is not null)
+                        processStatus.Status = ProcessStatusType.Stopped;
+                    _logger.LogInformation($"** Module {moduleId} has shutdown");
+                }
             }
         }
 
