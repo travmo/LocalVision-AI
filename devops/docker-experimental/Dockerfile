@@ -5,6 +5,9 @@ COPY modules/ObjectDetectionYOLOv5Net/ modules/ObjectDetectionYOLOv5Net/
 RUN dotnet publish src/server/Server.csproj -c Release -o /out/server
 RUN dotnet publish modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj -c Release -p:GpuType=CPU -o /out/module/bin
 
+COPY devops/docker-experimental/collect-runtime-notices.sh devops/docker-experimental/runtime-license-packages.tsv /source/license-review/
+RUN sh /source/license-review/collect-runtime-notices.sh "${NUGET_PACKAGES:-$HOME/.nuget/packages}" /source/license-review/runtime-license-packages.tsv /out/nuget-licenses
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # Refresh the installed util-linux package family using the configured Ubuntu repositories.
 # Keep inference-related NuGet dependencies unchanged during this OS security update.
@@ -15,6 +18,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
 COPY LICENCE.md THIRD-PARTY-NOTICES.md /app/licenses/
+COPY --from=build /out/nuget-licenses/ /app/licenses/nuget/
 COPY modules/ObjectDetectionYOLOv5Net/LICENSE /app/licenses/YOLOv5Net-LICENSE
 COPY --from=build /out/server/ /app/server/
 COPY --from=build /out/module/bin/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
