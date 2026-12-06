@@ -299,7 +299,14 @@ namespace CodeProject.AI.Server.Modules
 
             TryGetProcessStatus(module.ModuleId, out ProcessStatus? processStatus);           
             if (processStatus is not null)
-                processStatus.Status = ProcessStatusType.Stopping;
+            {
+                lock (processStatus)
+                {
+                    if (_runningProcesses.TryGetValue(module.ModuleId, out var registered) &&
+                        ReferenceEquals(registered, process))
+                        processStatus.Status = ProcessStatusType.Stopping;
+                }
+            }
 
             bool hasExited;
             try
@@ -425,11 +432,16 @@ namespace CodeProject.AI.Server.Modules
             {
                 // Remove only this process, never a replacement registered under
                 // the same module ID. A natural-exit callback may already have removed it.
-                if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process)))
+                if (processStatus is not null)
                 {
-                    if (processStatus is not null)
-                        processStatus.Status = ProcessStatusType.Stopped;
+                    lock (processStatus)
+                    {
+                        if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process)))
+                            processStatus.Status = ProcessStatusType.Stopped;
+                    }
                 }
+                else
+                    _runningProcesses.TryRemove(new KeyValuePair<string, Process>(module.ModuleId, process));
                 process.Dispose();
             }
             else
@@ -537,18 +549,23 @@ namespace CodeProject.AI.Server.Modules
                     InstallSummary     = installSummary ?? string.Empty,
                 };
 
-                _processStatuses.TryAdd(module.ModuleId, processStatus);
+                processStatus = _processStatuses.GetOrAdd(module.ModuleId, processStatus);
             }
 
             // The module will need its status to be "AutoStart" in order to be launched. We set
             // "launchModules" = true here since this method will be called after the server has
             // already started. Only on server start do we entertain the possibility that we won't
             // actually start a module. At all other times we ensure they start.
-            if (!SetPreLaunchProcessStatus(module, true))
-                return false;
-
-            if (processStatus!.Status != ProcessStatusType.AutoStart)
-                return false;
+            lock (processStatus!)
+            {
+                if (_runningProcesses.ContainsKey(module.ModuleId))
+                {
+                    _logger.LogWarning("A process is already registered for {ModuleId}; refusing duplicate launch", module.ModuleId);
+                    return false;
+                }
+                if (!SetPreLaunchProcessStatus(module, true) || processStatus.Status != ProcessStatusType.AutoStart)
+                    return false;
+            }
 
             Process? process = null;
             try
@@ -565,13 +582,20 @@ namespace CodeProject.AI.Server.Modules
                 };
                 process.OutputDataReceived += SendOutputToLog;
                 process.ErrorDataReceived  += SendErrorToLog;
-                process.Exited             += ModuleExecutionComplete;
+                // Capture the known module ID rather than re-reading settings
+                // from disk when the process exits (they may have been removed).
+                string moduleId = module.ModuleId;
+                process.Exited             += (sender, _) => ModuleExecutionComplete(moduleId, sender);
 
-                if (!_runningProcesses.TryAdd(module.ModuleId, process))
+                lock (processStatus)
                 {
-                    process.Dispose();
-                    _logger.LogWarning("A process is already registered for {ModuleId}; refusing duplicate launch", module.ModuleId);
-                    return false;
+                    if (!_runningProcesses.TryAdd(module.ModuleId, process))
+                    {
+                        process.Dispose();
+                        _logger.LogWarning("A process is already registered for {ModuleId}; refusing duplicate launch", module.ModuleId);
+                        return false;
+                    }
+                    processStatus.Status = ProcessStatusType.Starting;
                 }
 
                 // Start the process
@@ -583,8 +607,6 @@ namespace CodeProject.AI.Server.Modules
                 foreach (string line in lines)
                     _logger.LogInformation($"** {line.Trim()}");
                 _logger.LogInformation("");
-
-                processStatus.Status = ProcessStatusType.Starting;
 
                 if (!process.Start())
                 {
@@ -607,7 +629,11 @@ namespace CodeProject.AI.Server.Modules
                     // Trying to reduce startup CPU and instantaneous memory use for low resource
                     // environments such as Docker or RPi
                     await Task.Delay(TimeSpan.FromSeconds(postStartPauseSecs));
-                    processStatus.Status = ProcessStatusType.Started;
+                    if (!TryConfirmWorkerStarted(module.ModuleId, process, processStatus))
+                    {
+                        _logger.LogWarning("Module {ModuleId} exited or stopped during startup", module.ModuleId);
+                        process = null;
+                    }
                 }
                 else
                 {
@@ -897,34 +923,59 @@ namespace CodeProject.AI.Server.Modules
              _logger.LogError(filename + error);
         }
 
-        /// <summary>
-        /// This is called once the module's execution has completed (shutdown or crash)
-        /// </summary>
-        /// <param name="sender">The process</param>
-        /// <param name="e">The event args</param>
-        private void ModuleExecutionComplete(object? sender, EventArgs e)
+        // Startup and exit notifications use the same status lock so that a
+        // completed worker cannot be marked Started after its exit callback.
+        private static bool TryConfirmWorkerStarted(string moduleId, Process process, ProcessStatus status)
         {
-            if (sender is Process process)
+            lock (status)
             {
-                string directory = process.StartInfo.WorkingDirectory;
+                if (!_runningProcesses.TryGetValue(moduleId, out var registered) ||
+                    !ReferenceEquals(registered, process) ||
+                    (status.Status != ProcessStatusType.Starting && status.Status != ProcessStatusType.Started))
+                    return false;
 
-                // Bad assumption: A module's ID is same as the name of folder in which it lives.
-                // string? moduleId = new DirectoryInfo(directory).Name;
-
-                string? moduleId = ModuleConfigExtensions.GetModuleIdFromModuleSettings(directory);
-                if (moduleId is null)
+                try
                 {
-                    _logger.LogError($"Module in {directory} has shutdown, but can't find the module itself");
-                    return;
+                    if (!process.HasExited)
+                    {
+                        status.Status = ProcessStatusType.Started;
+                        return true;
+                    }
                 }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
 
-                // An exit notification for an older worker must not remove a
-                // replacement process or mark it stopped.
+                if (_runningProcesses.TryGetValue(moduleId, out registered) &&
+                    ReferenceEquals(registered, process) &&
+                    (status.Status == ProcessStatusType.Starting || status.Status == ProcessStatusType.Started))
+                    status.Status = ProcessStatusType.FailedStart;
+
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// This is called once the module's execution has completed (shutdown or crash).
+        /// </summary>
+        private void ModuleExecutionComplete(string moduleId, object? sender)
+        {
+            if (sender is not Process process)
+                return;
+
+            TryGetProcessStatus(moduleId, out ProcessStatus? processStatus);
+            if (processStatus is null)
+            {
+                _runningProcesses.TryRemove(new KeyValuePair<string, Process>(moduleId, process));
+                return;
+            }
+
+            lock (processStatus)
+            {
                 if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(moduleId, process)))
                 {
-                    TryGetProcessStatus(moduleId, out ProcessStatus? processStatus);
-                    if (processStatus is not null)
-                        processStatus.Status = ProcessStatusType.Stopped;
+                    processStatus.Status = processStatus.Status == ProcessStatusType.Starting ||
+                                           processStatus.Status == ProcessStatusType.FailedStart
+                        ? ProcessStatusType.FailedStart : ProcessStatusType.Stopped;
                     _logger.LogInformation($"** Module {moduleId} has shutdown");
                 }
             }
