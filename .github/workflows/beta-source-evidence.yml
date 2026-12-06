@@ -1,0 +1,98 @@
+name: Frozen beta Ubuntu source collection
+on:
+  push:
+    branches: [beta-source-evidence]
+    paths: ['.github/workflows/beta-source-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-source-evidence
+  cancel-in-progress: false
+jobs:
+  source-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Retrieve frozen candidate dependency evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence candidate-input
+          gh run download 47658672362 --repo travmo/LocalVision-AI --name localvision-dependencies-f493fce7deb051b999f7d6c57395530d2b88e54e --dir candidate-input
+          test "$(cat candidate-input/revision.txt)" = f493fce7deb051b999f7d6c57395530d2b88e54e
+          test "$(cat candidate-input/image-id.txt)" = sha256:d922331a519d4fe9b222c241f7ad9a6f5dd6c42780da1a8cfaa8db7b803821df
+          cp candidate-input/{revision.txt,image-id.txt,os-source-packages.tsv,os-release.txt} evidence/
+          cut -f3,4 evidence/os-source-packages.tsv | LC_ALL=C sort -u > evidence/source-identities.tsv
+          test "$(wc -l < evidence/source-identities.tsv)" -eq 84
+      - name: Fetch signed Ubuntu source indices
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lv-source-lists/partial"
+          cat > "$RUNNER_TEMP/lv-sources.list" <<'EOF'
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261206T140000Z noble main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261206T140000Z noble-updates main universe restricted multiverse
+          deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261206T140000Z noble-security main universe restricted multiverse
+          EOF
+          cp "$RUNNER_TEMP/lv-sources.list" evidence/sources.list
+          sudo apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=2 update
+          # Retain signed release metadata and indices from which APT selected exact versions.
+          mkdir -p evidence/indices
+          sudo find "$RUNNER_TEMP/lv-source-lists" -maxdepth 1 -type f -name '*InRelease' -exec cp {} evidence/indices/ \;
+          sudo chown -R "$(id -u):$(id -g)" evidence/indices
+          find evidence/indices -type f | grep -q .
+      - name: Download and verify exact source packages
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$root/packages" "$root/logs"
+          printf 'source\tversion\tstatus\n' > "$root/results.tsv"
+          while IFS=$'\t' read -r pkg ver; do
+            [[ "$pkg" =~ ^[a-z0-9][a-z0-9+.-]+$ ]]
+            [[ "$ver" =~ ^[A-Za-z0-9.+:~_-]+$ ]]
+            dest="$root/packages/$pkg"
+            mkdir -p "$dest"
+            if (cd "$dest" && timeout 150 apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=1 source --download-only --only-source "$pkg=$ver") > "$root/logs/$pkg.log" 2>&1 &&
+              python3 - "$dest" "$pkg" "$ver" <<'PY'
+          import hashlib, pathlib, re, sys
+          path, name, version = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          files = list(path.glob("*.dsc"))
+          assert len(files) == 1, "Expected exactly one DSC"
+          text = files[0].read_text()
+          assert re.search(r"^Source: " + re.escape(name) + r"$", text, re.M)
+          assert re.search(r"^Version: " + re.escape(version) + r"$", text, re.M)
+          match = re.search(r"^Checksums-Sha256:\n((?: [^\n]+\n)+)", text, re.M)
+          assert match, "Missing SHA256 manifest"
+          for line in match[1].splitlines():
+              digest, size, filename = line.split()
+              assert pathlib.Path(filename).name == filename
+              p = path / filename
+              assert p.stat().st_size == int(size), filename
+              with p.open("rb") as f:
+                  assert hashlib.file_digest(f, "sha256").hexdigest() == digest, filename
+          PY
+            then
+              printf '%s\t%s\tverified\n' "$pkg" "$ver" >> "$root/results.tsv"
+            else
+              printf '%s\t%s\tmissing_or_invalid\n' "$pkg" "$ver" >> "$root/results.tsv"
+              rm -rf "$dest"
+            fi
+          done < "$root/source-identities.tsv"
+          (cd "$root" && find packages -type f -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          cat "$root/results.tsv"
+          printf 'Verified source packages: ' >> "$GITHUB_STEP_SUMMARY"
+          grep -c $'\tverified$' "$root/results.tsv" >> "$GITHUB_STEP_SUMMARY" || true
+          if grep -q missing_or_invalid "$root/results.tsv"; then exit 1; fi
+      - name: Retain source evidence for review (not a release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-beta-ubuntu-source-evidence
+          path: evidence/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
