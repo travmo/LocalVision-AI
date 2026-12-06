@@ -1,0 +1,89 @@
+name: Verify frozen beta ONNX source archive
+on:
+  push:
+    branches: [beta-source-evidence]
+    paths: ['.github/workflows/beta-onnx-source.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-onnx-source
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve collected ONNX mirror source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p prior evidence
+          gh run download 47713710243 --repo travmo/LocalVision-AI --name frozen-beta-native-source-evidence --dir prior
+          f=prior/unverified-mirror/onnxruntime-v1.32.0-source.tar.gz
+          test -s "$f"
+          sha256sum "$f" > evidence/mirror-sha256.txt
+          # Inspect metadata only; do not execute or extract untrusted source.
+          python3 - "$f" <<'PY' | tee evidence/mirror-metadata.txt
+          import sys, tarfile
+          with tarfile.open(sys.argv[1], "r:gz") as t:
+              first = t.next()
+              print("First member:", first.name if first else None)
+              print("Global PAX headers:", repr(t.pax_headers))
+              if first:
+                  print("First member PAX headers:", repr(first.pax_headers))
+              print("Declared version file:")
+              for m in t:
+                  if m.isfile() and m.name.count("/") == 1 and m.name.endswith("/VERSION_NUMBER") and m.size < 100:
+                      print(t.extractfile(m).read().decode("utf-8", errors="replace"))
+                      break
+          PY
+      - name: Try official commit-addressed archives
+        run: |
+          set -euo pipefail
+          expected=fab30a46491a40f5e4c968b80e8a59acbbb91b53
+          f=evidence/onnxruntime-$expected.tar.gz
+          found=false
+          for url in "https://codeload.github.com/microsoft/onnxruntime/tar.gz/$expected" "https://github.com/microsoft/onnxruntime/archive/$expected.tar.gz"; do
+            echo "$url" | tee -a evidence/attempts.txt
+            if curl --fail --location --silent --show-error --connect-timeout 20 --max-time 180 --max-filesize 600000000 -o "$f" "$url" 2>> evidence/attempts.txt; then
+              if python3 - "$f" "$expected" <<'PY' | tee -a evidence/attempts.txt
+          import sys, tarfile
+          with tarfile.open(sys.argv[1], "r:gz") as t:
+              first = t.next()
+              assert first is not None
+              print("Official archive PAX headers:", repr(t.pax_headers))
+              print("Root:", first.name)
+              assert t.pax_headers.get("comment") == sys.argv[2], "Exact Git archive commit marker absent or different"
+          PY
+              then
+                sha256sum "$f" > evidence/official-SHA256SUMS
+                found=true
+                break
+              fi
+            fi
+            rm -f "$f"
+          done
+          if [ "$found" = true ]; then
+            echo official_commit_archive_verified > evidence/result.txt
+            if cmp -s "$f" prior/unverified-mirror/onnxruntime-v1.32.0-source.tar.gz; then
+              echo mirror_byte_identical_to_official >> evidence/result.txt
+            else
+              echo mirror_not_byte_identical_or_different_compression >> evidence/result.txt
+            fi
+          else
+            echo official_commit_archive_unavailable_or_unverified > evidence/result.txt
+          fi
+          cat evidence/result.txt
+      - name: Retain archive provenance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-beta-onnx-provenance
+          path: evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Require official source provenance
+        run: grep -qx official_commit_archive_verified evidence/result.txt
