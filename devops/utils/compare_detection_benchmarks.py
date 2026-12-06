@@ -19,11 +19,25 @@ def phases(report):
 
 
 def compare(baseline, candidate, mean_limit=5.0, p95_limit=10.0, minimum=30):
-    for field in ("models", "requests_per_model", "warmup_per_model", "confidence"):
+    for field in ("models", "requests_per_model", "warmup_per_model", "confidence", "image_sha256", "timeout_seconds"):
         if baseline[field] != candidate[field]:
             raise ValueError("Benchmark configuration differs: " + field)
     if baseline["requests_per_model"] < minimum:
         raise ValueError("Too few requests per model and phase")
+    for report in (baseline, candidate):
+        models = report["models"]
+        hashes = report["image_sha256"]
+        if (not models or len(set(models)) != len(models) or set(hashes) != set(models)
+            or any(not isinstance(h, str) or len(h) != 64 or any(ch not in "0123456789abcdef" for ch in h)
+                   for h in hashes.values())):
+            raise ValueError("Missing or invalid benchmark image identity")
+        workers = [phase["workers"] for phase in report["phases"]]
+        if (not workers or len(set(workers)) != len(workers)
+            or any(type(n) is not int or not 1 <= n <= 8 for n in workers)
+            or any(set(phase["models"]) != set(models) for phase in report["phases"])):
+            raise ValueError("Incomplete or invalid benchmark phase coverage")
+        if report["warmup_per_model"] < 1:
+            raise ValueError("At least one warmup request per model is required")
     left, right = phases(baseline), phases(candidate)
     if not left or left.keys() != right.keys():
         raise ValueError("Benchmark phase/model coverage differs or is empty")
@@ -52,7 +66,7 @@ def compare(baseline, candidate, mean_limit=5.0, p95_limit=10.0, minimum=30):
         rows.append({"workers": key[0], "model": key[1], "latency": changes,
                      "issues": issues, "pass": not issues})
     return {"pass": all(row["pass"] for row in rows), "comparisons": rows,
-            "limitations": "Same image bytes, hardware, model files, resource limits and test conditions must be verified independently. Label-count equality is not a ground-truth accuracy or bounding-box comparison."}
+            "limitations": "Input image SHA-256 identities are matched; hardware, model files, resource limits and test conditions must still be verified independently. Label-count equality is not a ground-truth accuracy or bounding-box comparison."}
 
 
 def main():

@@ -4,6 +4,7 @@ import argparse
 import collections
 import concurrent.futures
 import json
+import hashlib
 import math
 import pathlib
 import statistics
@@ -26,8 +27,14 @@ def request(base, model, image, confidence, timeout):
         elapsed = (time.perf_counter() - start) * 1000
         if result.get("success") is not True:
             return {"model": model, "error": str(result.get("error") or result.get("message") or "API failure"), "ms": elapsed}
+        predictions = result.get("predictions")
+        if not isinstance(predictions, list) or any(
+            not isinstance(p, dict) or not isinstance(p.get("label"), str) or not p["label"]
+            for p in predictions
+        ):
+            return {"model": model, "error": "Invalid predictions array or label", "ms": elapsed}
         return {"model": model, "ms": elapsed, "inferenceMs": result.get("inferenceMs"), "processMs": result.get("processMs"),
-                "predictions": result.get("predictions", [])}
+                "predictions": predictions}
     except Exception as exc:
         return {"model": model, "error": str(exc), "ms": (time.perf_counter() - start) * 1000}
 
@@ -56,6 +63,7 @@ def main():
     workers = args.workers or [1, 2, 4]
     if (args.requests < 1 or min(workers) < 1 or max(workers) > 8 or
         args.warmup < 0 or args.timeout <= 0 or not 0 <= args.confidence <= 1 or
+        len(set(workers)) != len(workers) or not math.isfinite(args.timeout) or
         len(set(args.model)) != len(args.model) or len(args.image) not in (1, len(args.model))):
         parser.error("Invalid counts, duplicate models, image count, confidence or timeout")
     images = [p.read_bytes() for p in args.image]
@@ -73,7 +81,9 @@ def main():
                 return 1
             baseline[model] = labels(row)
     report = {"url": args.url, "models": args.model, "requests_per_model": args.requests,
-              "warmup_per_model": args.warmup, "confidence": args.confidence, "phases": []}
+              "warmup_per_model": args.warmup, "confidence": args.confidence, "phases": [],
+              "image_sha256": {model: hashlib.sha256(image).hexdigest() for model, image in model_images.items()},
+              "timeout_seconds": args.timeout}
     failed = False
     for count in workers:
         jobs = args.model * args.requests

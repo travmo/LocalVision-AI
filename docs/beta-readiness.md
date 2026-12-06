@@ -28,3 +28,9 @@ The dashboard appearance was reviewed in dark mode; current-session counters and
 - Publication: leave beta/stable promotion locked pending explicit approval and documented environment protections. Do not make claims of public-internet safety, support for other platforms, or fully offline optional integrations.
 
 Routine automated work should focus on actual blockers or reproducible regression tests, not repeat completed evidence collection. If a gate depends on the operator or legal review, record the dependency and continue independent work only where it is useful. See [release policy](localvision-release-policy.md).
+
+## Benchmark evidence improvements
+
+[Workflow 47610593968](https://github.com/travmo/LocalVision-AI/actions/runs/47610593968) passed at d8142eb2b7994925a87a87f72a26857de5264774. The isolated CPU container shutdown took 23 seconds with clean exit and telemetry preservation; a previous CI run at cdd2e394 took about 48 seconds. These are individual runs, not a controlled shutdown benchmark. All three workflows passed.
+
+The local benchmark now records SHA-256 identities of input images per model (not their contents or filenames), records the timeout and rejects success responses with malformed prediction arrays or labels. The comparison tool requires matching image hashes and timeout, complete phase/model coverage and at least one warmup; older reports without this evidence must be regenerated for release comparisons. Added automated comparison tests. This does not verify model weight identity, prediction geometry, confidence accuracy or comparable host/resource conditions, and no actual workload benchmark has been performed by this change. Keep reports local if hashes or other metadata are sensitive. Production remains unchanged.
