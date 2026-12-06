@@ -1,0 +1,96 @@
+name: Preserve frozen beta source evidence
+on:
+  push:
+    branches: [beta-source-evidence]
+    paths: ['.github/workflows/beta-native-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-native-evidence
+  cancel-in-progress: false
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Preserve and reverify Ubuntu source collection
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p ubuntu-evidence
+          gh run download 47687637925 --repo travmo/LocalVision-AI --name frozen-beta-ubuntu-source-evidence --dir ubuntu-evidence
+          cd ubuntu-evidence
+          test "$(cat revision.txt)" = f493fce7deb051b999f7d6c57395530d2b88e54e
+          test "$(cat image-id.txt)" = sha256:d922331a519d4fe9b222c241f7ad9a6f5dd6c42780da1a8cfaa8db7b803821df
+          test "$(grep -c $'\tverified$' results.tsv)" -eq 84
+          test "$(wc -l < source-identities.tsv)" -eq 84
+          sha256sum -c SHA256SUMS
+      - name: Retain verified Ubuntu evidence for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-beta-ubuntu-source-preserved
+          path: ubuntu-evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Collect exact upstream source revisions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence/{archives,logs,package-metadata,project}
+          gh run download 47658672362 --repo travmo/LocalVision-AI --name localvision-nuget-f493fce7deb051b999f7d6c57395530d2b88e54e --dir native-evidence/package-metadata
+          printf 'component\tcommit\tstatus\n' > native-evidence/results.tsv
+          collect() {
+            local name="$1" remote="$2" sha="$3"
+            local dest="$RUNNER_TEMP/source-$name"
+            mkdir -p "$dest"
+            if (cd "$dest" && git init -q && git remote add origin "$remote" && timeout 240 git -c protocol.file.allow=never fetch --depth=1 --no-tags origin "$sha" && test "$(git rev-parse FETCH_HEAD)" = "$sha" && git archive --format=tar.gz --prefix="$name-$sha/" FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/archives/$name-$sha.tar.gz" && git ls-tree -r FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/logs/$name-tree.txt") > "native-evidence/logs/$name.log" 2>&1; then
+              printf '%s\t%s\tverified_git_commit\n' "$name" "$sha" >> native-evidence/results.tsv
+            else
+              rm -f "native-evidence/archives/$name-$sha.tar.gz"
+              printf '%s\t%s\tunavailable\n' "$name" "$sha" >> native-evidence/results.tsv
+            fi
+            rm -rf "$dest"
+          }
+          collect localvision https://github.com/travmo/LocalVision-AI.git f493fce7deb051b999f7d6c57395530d2b88e54e
+          collect skiasharp https://github.com/mono/SkiaSharp.git 7af1d0840a381c0ce7ef2877454a88dbb2949686
+          collect skia https://github.com/mono/skia.git 30b08b827c7c8ab154818f4dbe26a984a9a371da
+          collect depot_tools https://chromium.googlesource.com/chromium/tools/depot_tools.git 42cf2acbaee8f149fdc08661eece63aaf271b4bc
+          collect onnxruntime https://github.com/microsoft/onnxruntime.git fab30a46491a40f5e4c968b80e8a59acbbb91b53
+          # Git archives exclude submodule contents; preserve tree listings for further review.
+          cat native-evidence/results.tsv
+          (cd native-evidence && find archives -type f -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - name: Retrieve alternative ONNX source only if official Git commit unavailable
+        run: |
+          set -euo pipefail
+          if grep -q $'^onnxruntime\t.*\tunavailable$' native-evidence/results.tsv; then
+            mkdir -p native-evidence/unverified-mirror
+            file=native-evidence/unverified-mirror/onnxruntime-v1.32.0-source.tar.gz
+            if curl --fail --location --retry 2 --connect-timeout 20 --max-time 240 --max-filesize 500000000 --output "$file" 'https://downloads.sourceforge.net/project/onnx-runtime.mirror/v1.32.0/ONNX%20Runtime%20v1.32.0%20source%20code.tar.gz' && tar -tzf "$file" > native-evidence/logs/onnxruntime-mirror-files.txt; then
+              sha256sum "$file" > native-evidence/unverified-mirror/SHA256SUMS
+              echo 'Mirror archive retrieved; integrity hash recorded, provenance not verified.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              rm -f "$file"
+              echo 'Mirror download unavailable or invalid.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Retain native and project source evidence (not a release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-beta-native-source-evidence
+          path: native-evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Identify remaining source gaps
+        run: |
+          cat native-evidence/results.tsv
+          if grep -q $'\tunavailable$' native-evidence/results.tsv; then exit 1; fi
