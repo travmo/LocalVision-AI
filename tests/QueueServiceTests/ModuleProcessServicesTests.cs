@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using CodeProject.AI.SDK.Modules;
 using CodeProject.AI.Server;
+using CodeProject.AI.Server.Backend;
 using CodeProject.AI.Server.Modules;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -52,6 +55,71 @@ namespace QueueServiceTests
                 Options.Create(new ServerOptions()), null!, NullLogger<ModuleProcessServices>.Instance,
                 null!, null!, null!);
             Assert.True(await service.KillProcess(new ModuleConfig { ModuleId = "test-" + Guid.NewGuid().ToString("N") }));
+        }
+
+        [Fact]
+        public async Task WorkerThatExitsBeforeQuitResponseStopsCleanly()
+        {
+            string id = "test-" + Guid.NewGuid().ToString("N");
+            var module = new ModuleConfig { ModuleId = id, LaunchSettings = new LaunchSettings { Queue = id } };
+            var status = new ProcessStatus { ModuleId = id, Status = ProcessStatusType.Started };
+            var queue = new QueueServices(Options.Create(new QueueProcessingOptions()),
+                NullLogger<QueueServices>.Instance);
+            var serverOptions = Options.Create(new ServerOptions());
+            string directory = Path.GetTempPath();
+            var settings = new ModuleSettings(new ConfigurationBuilder().Build(), serverOptions,
+                Options.Create(new ModuleOptions
+                {
+                    DelayAfterStoppingModulesSecs = 0,
+                    RuntimesDirPath = directory,
+                    ModulesDirPath = directory,
+                    PreInstalledModulesDirPath = directory,
+                    DemoModulesDirPath = directory,
+                    ExternalModulesDirPath = directory,
+                    DownloadedModulePackagesDirPath = directory,
+                    DownloadedModelsPackagesDirPath = directory,
+                    ModuleInstallerScriptsDirPath = directory
+                }), NullLogger<ModuleSettings>.Instance);
+            var service = new ModuleProcessServices(Options.Create(new VersionConfig()),
+                serverOptions, queue, NullLogger<ModuleProcessServices>.Instance, settings, null!, null!);
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh",
+                    Arguments = OperatingSystem.IsWindows() ? "/d /c set /p line=" : "-c \"read -r line\"",
+                    RedirectStandardInput = true,
+                    UseShellExecute = false
+                }
+            };
+
+            Assert.True(process.Start());
+            using var input = process.StandardInput;
+            service.Add(id, status);
+            Assert.True(Registry.TryAdd(id, process));
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try
+            {
+                Task<bool> stop = service.KillProcess(module, hostShutdown: true, timeout.Token);
+                var quit = await queue.DequeueRequestAsync(id, timeout.Token);
+                Assert.NotNull(quit);
+                Assert.Equal("quit", quit.reqtype, ignoreCase: true);
+
+                // The queue wait may finish after the process has already exited.
+                input.Close();
+                await process.WaitForExitAsync(timeout.Token);
+                Assert.True(queue.SetResult(quit.reqid, "{}"));
+
+                Assert.True(await stop.WaitAsync(timeout.Token));
+                Assert.False(Registry.ContainsKey(id));
+                Assert.Equal(ProcessStatusType.Stopped, status.Status);
+            }
+            finally
+            {
+                Registry.TryRemove(id, out _);
+                service.RemoveProcessStatus(id);
+            }
         }
 
         private static ConcurrentDictionary<string, Process> Registry =>

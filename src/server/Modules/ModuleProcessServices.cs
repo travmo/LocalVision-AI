@@ -348,7 +348,9 @@ namespace CodeProject.AI.Server.Modules
                     _logger.LogWarning(ex, "Quit request failed for {ModuleId}; continuing stop", module.ModuleId);
                 }
 
-                _logger.LogInformation($"Shutdown request for {process.ProcessName}/{module.ModuleId} complete: Waiting for cleanup...");
+                // The worker may exit before the queue wait completes. Its OS process
+                // name may no longer be available, so log its known module ID.
+                _logger.LogInformation("Shutdown request for {ModuleId} complete: Waiting for cleanup...", module.ModuleId);
 
                 int shutdownServerDelaySecs = _moduleSettings.DelayAfterStoppingModulesSecs;
                 if (shutdownServerDelaySecs > 0)
@@ -383,7 +385,7 @@ namespace CodeProject.AI.Server.Modules
                 {
                     if (!process.HasExited)
                     {
-                        _logger.LogInformation($"Forcing shutdown of {process.ProcessName}/{module.ModuleId}");
+                        _logger.LogInformation("Forcing shutdown of {ModuleId}", module.ModuleId);
                         process.Kill(true);
 
                         Stopwatch stopWatch = Stopwatch.StartNew();
