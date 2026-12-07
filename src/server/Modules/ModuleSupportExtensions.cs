@@ -88,9 +88,6 @@ namespace CodeProject.AI.Server.Modules
 
             services.AddSingleton<ModuleProcessServices>();
 
-            // Add the runner
-            services.AddHostedService<ModuleRunner>();
-
             return services;
         }
 

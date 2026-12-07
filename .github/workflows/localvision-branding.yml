@@ -162,7 +162,7 @@ jobs:
           test "$(docker inspect -f '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' localvision-preview-test)" = "true false 0"
       - name: Verify Blue Iris-compatible API contract
         run: python3 devops/utils/test_blueiris_contract.py --url http://127.0.0.1:32169
-      - name: Verify telemetry archive survives container shutdown
+      - name: Verify graceful worker exit and persistent telemetry
         run: |
           set -euo pipefail
           # The host has a 60-second shutdown budget; allow Docker additional margin.
@@ -171,6 +171,8 @@ jobs:
           echo "Container shutdown elapsed seconds: $(( $(date +%s) - stop_started ))"
           docker logs localvision-preview-test > /tmp/localvision-shutdown.log 2>&1
           grep -F 'Host shutdown: waiting at most 5 seconds for module quit acknowledgement' /tmp/localvision-shutdown.log
+          grep -F 'ObjectDetectionYOLOv5Net shut down correctly' /tmp/localvision-shutdown.log
+          if grep -F 'Forcing shutdown of ' /tmp/localvision-shutdown.log; then exit 1; fi
           test "$(docker inspect -f '{{.State.ExitCode}}' localvision-preview-test)" = 0
           test "$(docker inspect -f '{{.State.OOMKilled}}' localvision-preview-test)" = false
           mkdir -p /tmp/localvision-archive

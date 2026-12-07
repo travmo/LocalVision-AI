@@ -981,6 +981,13 @@ namespace CodeProject.AI.Server
 
                     // Or if we want to do this manually...
                     // webBuilder.UseUrls($"http://localhost:{_port}/", $"https://localhost:{_sPort}/");
+                })
+                .ConfigureServices(services =>
+                {
+                    // Hosted services stop in reverse order. Flush telemetry first, then
+                    // let modules receive Quit through the HTTP listener before it stops.
+                    services.AddHostedService<ModuleRunner>();
+                    services.AddHostedService<TelemetryArchive>();
                 });
         }
 
