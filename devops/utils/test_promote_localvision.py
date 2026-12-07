@@ -26,6 +26,9 @@ class PromotionTests(unittest.TestCase):
         artifacts = [dict(name="localvision-" + n + "-" + revision, expired=False, size_in_bytes=12)
                      for n in ("dependencies", "nuget", "security")]
         self.assertTrue(promotion.validated_run(run, revision, jobs, artifacts))
+        for state in ("failure", "cancelled", None):
+            with self.subTest(conclusion=state):
+                self.assertFalse(promotion.validated_run(dict(run, conclusion=state), revision, jobs, artifacts))
         self.assertFalse(promotion.validated_run(run, revision, jobs[:-1], artifacts))
         self.assertFalse(promotion.validated_run(run, revision, jobs, artifacts[:-1]))
         self.assertFalse(promotion.validated_run(run, revision, jobs, artifacts[:-1] + [

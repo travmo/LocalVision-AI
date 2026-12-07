@@ -71,8 +71,10 @@ def main():
     token = os.environ["GH_TOKEN"]
     github = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "LocalVision-release"}
+    # The API's status filter can omit a completed run. Verify success below
+    # from each exact-revision run's returned conclusion.
     params = urllib.parse.urlencode({"head_sha": revision, "branch": "develop",
-                                    "status": "success", "event": "push", "per_page": 100})
+                                    "event": "push", "per_page": 100})
     raw, _ = request(f"https://api.github.com/repos/{REPO}/actions/workflows/localvision-branding.yml/runs?{params}", github)
     runs = json.loads(raw)["workflow_runs"]
     verified = False
