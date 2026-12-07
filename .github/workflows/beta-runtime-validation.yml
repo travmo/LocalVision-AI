@@ -1,0 +1,43 @@
+name: Exact preview upgrade and rollback validation
+on:
+  push:
+    branches: [beta-runtime-validation]
+    paths: ['.github/workflows/beta-runtime-validation.yml']
+permissions:
+  contents: read
+  actions: read
+  packages: read
+concurrency:
+  group: beta-runtime-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'travmo/LocalVision-AI'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      REVISION: 12555bab348e310651500fd2bdf6ba5a64527edd
+      DIGEST: sha256:5aad02906a124610fee618f12ddfcf76a0926c55bf6430a36cd2a07feaac4c49
+      VERSION: 0.1.0-beta.1
+      CHANNEL: beta
+      PUBLISH: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Verify exact candidate and retained CI evidence without publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          python3 devops/utils/promote_localvision.py
+      - name: Exercise isolated cross-version upgrade and rollback
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          bash devops/utils/test_release_rollback.sh "ghcr.io/travmo/localvision-ai@$DIGEST" "$REVISION"
