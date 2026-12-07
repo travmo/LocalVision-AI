@@ -1,0 +1,38 @@
+name: Read-only rollback for a651b68
+
+on:
+  push:
+    branches: [ci/exact-rollback-a651b68]
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+jobs:
+  validate:
+    if: github.repository == 'travmo/LocalVision-AI'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      REVISION: a651b6849b767b4c231d6c2d9147182367cc598c
+      DIGEST: sha256:84a4c8f8400737052d9b2ece0ffe725b2047c9ecf43b5e2e5b461612f2e13b62
+      CHANNEL: beta
+      VERSION: 0.1.0-beta.1
+      PUBLISH: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify exact manifest and retained CI evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 devops/utils/promote_localvision.py
+      - name: Exercise upgrade and restore-based rollback at the pinned digest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          bash devops/utils/test_release_rollback.sh "ghcr.io/travmo/localvision-ai@$DIGEST" "$REVISION"
