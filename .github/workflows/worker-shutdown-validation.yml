@@ -1,0 +1,62 @@
+name: Isolated worker shutdown validation
+
+on:
+  push:
+    branches: [ci/worker-shutdown-12555ba]
+
+permissions:
+  contents: read
+
+jobs:
+  shutdown:
+    name: Shutdown (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build candidate
+        if: matrix.image == 'candidate'
+        run: docker build -f devops/docker-experimental/Dockerfile -t localvision-shutdown:candidate .
+      - name: Exercise worker and stop the container
+        env:
+          IMAGE_CASE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          image=localvision-shutdown:candidate
+          if [ "$IMAGE_CASE" = baseline ]; then
+            image=ghcr.io/travmo/localvision-ai@sha256:5aad02906a124610fee618f12ddfcf76a0926c55bf6430a36cd2a07feaac4c49
+            docker pull "$image"
+            test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" = 12555bab348e310651500fd2bdf6ba5a64527edd
+          fi
+          trap 'docker logs --tail 80 localvision-shutdown 2>&1 || true; docker rm -f localvision-shutdown >/dev/null 2>&1 || true' EXIT
+          docker run -d --name localvision-shutdown --cpus=2 --memory=4g \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777 -e ASPNETCORE_TEMP=/tmp \
+            -p 127.0.0.1:32169:32168 "$image"
+          python3 devops/utils/test_blueiris_contract.py --url http://127.0.0.1:32169
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:32169/v1/server/telemetry/resources\?minutes=60 |
+               python3 -c 'import json, sys; assert json.load(sys.stdin)["points"]'; then break; fi
+            test "$attempt" -lt 30
+            sleep 2
+          done
+          started=$SECONDS
+          docker stop --timeout 75 localvision-shutdown
+          printf 'Container stop took %s seconds\n' "$((SECONDS - started))"
+          docker logs localvision-shutdown > "$RUNNER_TEMP/shutdown.log" 2>&1
+          grep -F 'Host shutdown: waiting at most 5 seconds for module quit acknowledgement' "$RUNNER_TEMP/shutdown.log"
+          if [ "$IMAGE_CASE" = baseline ]; then
+            grep -F 'Forcing shutdown of dotnet/ObjectDetectionYOLOv5Net' "$RUNNER_TEMP/shutdown.log"
+          else
+            grep -F 'ObjectDetectionYOLOv5Net shut down correctly' "$RUNNER_TEMP/shutdown.log"
+            if grep -F 'Forcing shutdown of ' "$RUNNER_TEMP/shutdown.log"; then exit 1; fi
+          fi
+          test "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' localvision-shutdown)" = '0 false'
+          docker cp localvision-shutdown:/etc/codeproject/ai/telemetry-archive-v1 "$RUNNER_TEMP/archive"
+          python3 -c 'import json, pathlib, sys; assert any(json.loads(p.read_text())["resources"] for p in pathlib.Path(sys.argv[1]).glob("*.json"))' "$RUNNER_TEMP/archive"
+          echo 'Final telemetry archive verified.'
