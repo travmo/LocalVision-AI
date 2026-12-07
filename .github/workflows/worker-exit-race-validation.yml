@@ -1,0 +1,43 @@
+name: Isolated worker exit race validation
+
+on:
+  push:
+    branches: [ci/worker-exit-race-f79ce62]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Worker exit (${{ matrix.case }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run the fast-exit regression
+        env:
+          VALIDATION_CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          project=tests/QueueServiceTests/CodeProject.AI.API.Server.Backend.Tests.csproj
+          test_name=WorkerThatExitsBeforeQuitResponseStopsCleanly
+          if [ "$VALIDATION_CASE" = baseline ]; then
+            git show f79ce62883be54943cca0438b752e0c9a7d75737:src/server/Modules/ModuleProcessServices.cs > src/server/Modules/ModuleProcessServices.cs
+            if dotnet test "$project" -c Release --filter "FullyQualifiedName~$test_name" 2>&1 | tee "$RUNNER_TEMP/regression.log"; then
+              echo 'The regression unexpectedly passed on the baseline.'
+              exit 1
+            fi
+            grep -E 'System.InvalidOperationException.*process .* has exited' "$RUNNER_TEMP/regression.log"
+          else
+            dotnet test "$project" -c Release --filter "FullyQualifiedName~$test_name"
+          fi
