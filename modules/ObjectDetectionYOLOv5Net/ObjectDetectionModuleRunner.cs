@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Dynamic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -42,7 +43,9 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         private readonly string _customDir;
         
         private long _numItemsFound;
-        private Dictionary<string, long> _histogram = new Dictionary<string, long>();
+        private readonly Dictionary<string, long> _histogram = new Dictionary<string, long>();
+        private readonly object _histogramLock = new ();
+        private readonly object _customListLock = new ();
         private string[] _customFileList  = Array.Empty<string>();
         private DateTime _lastTimeCustomFileListGenerated = DateTime.MinValue;
 
@@ -62,14 +65,8 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             _modelDir  = config.GetValue("MODELS_DIR", Path.Combine(ModuleDirPath!, "assets")) ?? "assets";
             _customDir = config.GetValue("CUSTOM_MODELS_DIR", Path.Combine(ModuleDirPath!, "custom-models")) ?? "custom-models";
 
-            if (!_modelDir.EndsWith('/') || !_modelDir.EndsWith('\\'))
-                _modelDir += "/";
-
-            if (!_customDir.EndsWith('/') || !_customDir.EndsWith('\\'))
-                _customDir += "/";
-
-            _modelDir  = Text.FixSlashes(_modelDir);
-            _customDir = Text.FixSlashes(_customDir);
+            _modelDir  = Text.FixSlashes(DetectionRequestOptions.WithTrailingSeparator(_modelDir));
+            _customDir = Text.FixSlashes(DetectionRequestOptions.WithTrailingSeparator(_customDir));
 
             // Determine the GPU Hardware/ExecutionProvider
             var modelPath = GetStandardModelPath();
@@ -112,7 +109,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
             if (payload.command.EqualsIgnoreCase("list-custom") == true)               // list all models available
             {
-                lock(_customFileList)
+                lock (_customListLock)
                 {
                     // We'll only refresh the list of models at most once a minute
                     if (DateTime.Now - _lastTimeCustomFileListGenerated > TimeSpan.FromMinutes(1))
@@ -123,12 +120,15 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                         {
                             DirectoryInfo dir = new DirectoryInfo(_customDir);
                             FileInfo[] files = dir.GetFiles("*.onnx");
-                            _customFileList = files.Select(f => Path.GetFileNameWithoutExtension(f.Name)).ToArray();
+                            _customFileList = files.Select(f => Path.GetFileNameWithoutExtension(f.Name))
+                                                   .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                                                   .ToArray();
                         }
                         catch (Exception e)
                         {
-                            // Console.Write(e);
-                            response = new ModuleErrorResponse($"Unable to list custom models: " + e.Message);
+                            // Retry on the next request rather than caching the failure for a minute.
+                            _lastTimeCustomFileListGenerated = DateTime.MinValue;
+                            return new ModuleErrorResponse("Unable to list custom models: " + e.Message);
                         }
                     }
 
@@ -144,11 +144,8 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 if (file is null)
                     return new ModuleErrorResponse("No File supplied for object detection.");
 
-                var minConfidenceValue = payload.GetValue("minConfidence", "0.4");
-                if (!float.TryParse(minConfidenceValue, out float minConfidence))
-                    minConfidence = 0.4f;
-
-                string modelPath = GetStandardModelPath();
+                float minConfidence = DetectionRequestOptions.GetMinConfidence(payload);
+                string modelPath    = GetStandardModelPath();
 
                 response = DoDetection(modelPath, file, minConfidence);
             }
@@ -158,11 +155,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 if (file is null)
                     return new ModuleErrorResponse("No File supplied for custom object detection.");
 
-                var minConfidenceValues = payload.values?
-                                                 .FirstOrDefault(x => x.Key == "minConfidence")
-                                                 .Value;
-                if (!float.TryParse(minConfidenceValues?[0] ?? "", out float minConfidence))
-                    minConfidence = 0.4f;
+                float minConfidence = DetectionRequestOptions.GetMinConfidence(payload);
 
                 string modelName = "general";
                 string modelDir  = _customDir;
@@ -175,8 +168,14 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                     modelDir  = _customDir;
                 }
 
-                string modelPath = modelDir + modelName + ".onnx";
-                response = DoDetection(modelPath, file, minConfidence);               
+                if (!DetectionRequestOptions.IsValidModelName(modelName))
+                    return new ModuleErrorResponse("Invalid custom model name.");
+
+                string? modelPath = DetectionRequestOptions.ResolveCustomModelPath(modelDir, modelName);
+                if (modelPath is null)
+                    return new ModuleErrorResponse($"Custom model '{modelName}' not found.");
+
+                response = DoDetection(modelPath, file, minConfidence);
             }
             else
             {
@@ -196,9 +195,13 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             if (status is null)
                 status = new ExpandoObject();
 
+            Dictionary<string, long> histogram;
+            lock (_histogramLock)
+                histogram = new Dictionary<string, long>(_histogram);
+
             return status.Merge(new {
-                Histogram     = _histogram,
-                NumItemsFound = _numItemsFound
+                Histogram     = histogram,
+                NumItemsFound = Interlocked.Read(ref _numItemsFound)
             }.ToExpando());
         }            
 
@@ -216,14 +219,14 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             if (response.Success && response is ObjectDetectionResponse detectResponse &&
                 detectResponse.Predictions is not null)
             {
-                _numItemsFound += detectResponse.Count;
-                foreach (var prediction in detectResponse.Predictions)
+                Interlocked.Add(ref _numItemsFound, detectResponse.Count);
+                lock (_histogramLock)
                 {
-                    string label = prediction.Label ?? "unknown";
-                    if (_histogram.ContainsKey(label))
-                        _histogram[label] = _histogram[label] + 1;
-                    else
-                        _histogram[label] = 1;
+                    foreach (var prediction in detectResponse.Predictions)
+                    {
+                        string label = prediction.Label ?? "unknown";
+                        _histogram[label] = _histogram.TryGetValue(label, out long count) ? count + 1 : 1;
+                    }
                 }
             }
         }
@@ -250,14 +253,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         
         private string GetStandardModelPath()
         {
-            return (_mode ?? string.Empty.ToLower()) switch
-            {
-                "large"  => _modelDir + "yolov5l.onnx",
-                "medium" => _modelDir + "yolov5m.onnx",
-                "small"  => _modelDir + "yolov5s.onnx",
-                "tiny"   => _modelDir + "yolov5n.onnx",
-                _        => _modelDir + "yolov5m.onnx"
-            };
+            return _modelDir + DetectionRequestOptions.GetStandardModelFileName(_mode);
         }
 
         /// <summary>
@@ -281,8 +277,11 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             if (ShowTrace)
                 Console.WriteLine($"Trace: Creating Detector: {traceSW.ElapsedMilliseconds}ms");
 
-            if (detector is null)
-                return new ModuleErrorResponse($"Unable to create detector for model {modelPath}");
+            if (detector is null || !detector.IsLoaded)
+            {
+                detector?.Dispose(); // failed loads are never cached, so this instance is ours to release
+                return new ModuleErrorResponse($"Unable to load model {Path.GetFileNameWithoutExtension(modelPath)}");
+            }
 
             if (ShowTrace)
                 Console.WriteLine($"Trace: Setting hardware type: {traceSW.ElapsedMilliseconds}ms");
@@ -359,7 +358,11 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                     return detector;
 
                 detector = new ObjectDetector(modelPath, _logger);
-                _detectors[modelPath] = detector;
+
+                // Don't cache a failed load, so a model added or fixed later works without a restart.
+                if (detector.IsLoaded)
+                    _detectors[modelPath] = detector;
+
                 return detector;
             }
         }

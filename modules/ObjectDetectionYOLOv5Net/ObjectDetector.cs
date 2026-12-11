@@ -57,6 +57,11 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         /// </summary>
         public bool CanUseGPU { get; set; } = false;
 
+        /// <summary>
+        /// True when the model file was found and an inference session was created.
+        /// </summary>
+        public bool IsLoaded => _scorer is not null;
+
         public ObjectDetector(string modelPath, ILogger<ObjectDetector> logger)
         {
             _logger = logger;
