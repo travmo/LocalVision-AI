@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: error
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - name: Collect exact upstream source revisions
         env:
@@ -47,11 +47,23 @@ jobs:
           mkdir -p native-evidence/{archives,logs,package-metadata,project}
           gh run download 47658672362 --repo travmo/LocalVision-AI --name localvision-nuget-f493fce7deb051b999f7d6c57395530d2b88e54e --dir native-evidence/package-metadata
           printf 'component\tcommit\tstatus\n' > native-evidence/results.tsv
+          # Large repositories (onnxruntime is ~230 MB even shallow) need more than one short attempt.
+          fetch_commit() {
+            local attempt
+            for attempt in 1 2 3; do
+              if timeout 900 git -c protocol.file.allow=never fetch --depth=1 --no-tags origin "$1"; then
+                return 0
+              fi
+              echo "fetch attempt $attempt for $1 failed" >&2
+              sleep $((attempt * 20))
+            done
+            return 1
+          }
           collect() {
             local name="$1" remote="$2" sha="$3"
             local dest="$RUNNER_TEMP/source-$name"
             mkdir -p "$dest"
-            if (cd "$dest" && git init -q && git remote add origin "$remote" && timeout 240 git -c protocol.file.allow=never fetch --depth=1 --no-tags origin "$sha" && test "$(git rev-parse FETCH_HEAD)" = "$sha" && git archive --format=tar.gz --prefix="$name-$sha/" FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/archives/$name-$sha.tar.gz" && git ls-tree -r FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/logs/$name-tree.txt") > "native-evidence/logs/$name.log" 2>&1; then
+            if (cd "$dest" && git init -q && git remote add origin "$remote" && fetch_commit "$sha" && test "$(git rev-parse FETCH_HEAD)" = "$sha" && git archive --format=tar.gz --prefix="$name-$sha/" FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/archives/$name-$sha.tar.gz" && git ls-tree -r FETCH_HEAD > "$GITHUB_WORKSPACE/native-evidence/logs/$name-tree.txt") > "native-evidence/logs/$name.log" 2>&1; then
               printf '%s\t%s\tverified_git_commit\n' "$name" "$sha" >> native-evidence/results.tsv
             else
               rm -f "native-evidence/archives/$name-$sha.tar.gz"
