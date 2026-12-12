@@ -26,7 +26,7 @@ All of these are CI artifacts kept for 90 days. They are evidence, not the long-
 
 | Source | Run | Kept until |
 | --- | --- | --- |
-| Ubuntu sources for this image: all 84 source packages verified against signed indices and DSC checksums, plus the exact project source archive | [48948255641](https://github.com/travmo/LocalVision-AI/actions/runs/48948255641) | 2027-03-12 |
+| Ubuntu sources for this image: every source package verified against signed indices and DSC checksums, plus the exact project source archive | [48948255641](https://github.com/travmo/LocalVision-AI/actions/runs/48948255641) | 2027-03-12 |
 | ONNX Runtime pinned build dependencies from `cmake/deps.txt` at commit fab30a4, each checked against its pinned SHA-1, including Eigen | [48947369085](https://github.com/travmo/LocalVision-AI/actions/runs/48947369085) | 2027-03-12 |
 | ONNX Runtime, SkiaSharp, Skia and depot_tools at their exact commits | [48878481566](https://github.com/travmo/LocalVision-AI/actions/runs/48878481566) | 2027-03-11 |
 | Skia's bundled expat, FreeType, libjpeg-turbo, libpng, libwebp, zlib and piex at pinned commits | [47715215633](https://github.com/travmo/LocalVision-AI/actions/runs/47715215633) | 2027-03-06 |
