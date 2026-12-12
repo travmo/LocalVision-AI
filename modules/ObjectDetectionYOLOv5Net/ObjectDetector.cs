@@ -62,6 +62,11 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         /// </summary>
         public bool IsLoaded => _scorer is not null;
 
+        /// <summary>
+        /// Why the model could not be loaded, when <see cref="IsLoaded"/> is false.
+        /// </summary>
+        public string? LoadError { get; private set; }
+
         public ObjectDetector(string modelPath, ILogger<ObjectDetector> logger)
         {
             _logger = logger;
@@ -89,14 +94,21 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                             InferenceDevice  = "CPU";
                         }
                         else
+                        {
+                            LoadError = ex.Message;
                             _logger.LogError(ex, $"Unable to load the model at {modelPath}");
+                        }
                     }
                 }
                 else
+                {
+                    LoadError = "Model file not found.";
                     _logger.LogError("Unable to load the model at " + modelPath);
+                }
             }
             catch (Exception e)
             {
+                LoadError = e.Message;
                 _logger.LogError(e, "Unable to initialise the YOLO scorer");
             }
         }
@@ -284,20 +296,40 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         }
 
         public List<YoloPrediction>? Predict(byte[]? imageData, float minConfidence = 0.2F)
+            => Predict(imageData, minConfidence, out _);
+
+        /// <summary>
+        /// Predicts the objects in an image, returning null and a reason when detection fails.
+        /// </summary>
+        public List<YoloPrediction>? Predict(byte[]? imageData, float minConfidence, out string? error)
         {
+            error = null;
             if (imageData == null)
+            {
+                error = "No image data supplied.";
                 return null;
+            }
+
+            if (_scorer is null)
+            {
+                error = LoadError ?? "Model is not loaded.";
+                return null;
+            }
 
             SKImage? image = ImageUtils.GetImage(imageData);
             if (image is null)
+            {
+                error = "The image could not be decoded.";
                 return null;
-                
+            }
+
             try
             {
-                return _scorer?.Predict(image, minConfidence: minConfidence);
+                return _scorer.Predict(image, minConfidence: minConfidence);
             }
             catch (Exception ex)
             {
+                error = ex.Message;
                 _logger.LogError(ex, "Unable to run prediction");
                 return null;
             }

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
+using CodeProject.AI.Modules.ObjectDetection.YOLOv5;
 using CodeProject.AI.SDK.Utils;
 
 using SkiaSharp;
@@ -41,6 +42,10 @@ namespace Yolov5Net.Scorer
         // To scale up we will need to create multiple InferenceSessions per model
         // as the InferenceSession instance is not thread safe.
         private readonly InferenceSession? _inferenceSession;
+
+        // Name and precision of the model's image input, read from the model metadata.
+        private string _inputName   = "images";
+        private bool   _inputIsHalf = false;
 
         /// <summary>
         /// Gets or sets the model FilePath.
@@ -201,14 +206,19 @@ namespace Yolov5Net.Scorer
 
             // ExtractPixels uses a Tensor from an Object Pool
             var inputTensor = ExtractPixels(image);
-            var inputs = new List<NamedOnnxValue> // add image as onnx input
-            {
-                NamedOnnxValue.CreateFromTensor("images", inputTensor)
-            };
 
             IDisposableReadOnlyCollection<DisposableNamedOnnxValue>? result = null;
             try
             {
+                // FP16 models (for example the official YOLOv5 ONNX release exports) take a
+                // half-precision input. Convert the pixel tensor rather than failing the run.
+                var inputs = new List<NamedOnnxValue> // add image as onnx input
+                {
+                    _inputIsHalf
+                        ? NamedOnnxValue.CreateFromTensor(_inputName, ToHalfTensor(inputTensor))
+                        : NamedOnnxValue.CreateFromTensor(_inputName, inputTensor)
+                };
+
                 // A minor potential perf improvement: We lock on the InferenceSession as it is the
                 // InferenceSession that is not thread safe, the GPU and ONNX library is fine.
                 // Multiple InferenceSessions can run on the GPU in different threads, but each
@@ -222,17 +232,60 @@ namespace Yolov5Net.Scorer
                     result = _inferenceSession.Run(inputs); // run inference
                 }
             }
-            catch(Exception ex)
-            {
-                Debug.WriteLine($"Inference Ex:{ex.Message}");
-            }
             finally
             {
                 // make sure we return the Tensor to the Object Pool.
+                // Inference errors are no longer swallowed here: a failed run used to come back
+                // as an empty result and was reported to clients as "No objects found".
                 _tensorPool.Release(inputTensor);
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Copies a float tensor into a new half-precision tensor with the same shape.
+        /// </summary>
+        private static DenseTensor<Float16> ToHalfTensor(DenseTensor<float> source)
+        {
+            var bits = new ushort[source.Length];
+            HalfPrecision.ToHalfBits(source.Buffer.Span, bits);
+
+            var half = new DenseTensor<Float16>(source.Dimensions);
+            Span<Float16> target = half.Buffer.Span;
+            for (int i = 0; i < bits.Length; i++)
+                target[i] = new Float16(bits[i]);
+
+            return half;
+        }
+
+        /// <summary>
+        /// Returns the named output as a float tensor, converting half-precision output if needed.
+        /// Throws if the output is missing or has an unsupported element type.
+        /// </summary>
+        private static DenseTensor<float> ReadFloatOutput(IReadOnlyCollection<DisposableNamedOnnxValue> results,
+                                                          string name)
+        {
+            var value = results.FirstOrDefault(x => x.Name == name)?.Value
+                        ?? throw new InvalidOperationException($"Model output '{name}' was not returned.");
+
+            if (value is DenseTensor<float> floatTensor)
+                return floatTensor;
+
+            if (value is DenseTensor<Float16> halfTensor)
+            {
+                ReadOnlySpan<Float16> source = halfTensor.Buffer.Span;
+                var bits = new ushort[source.Length];
+                for (int i = 0; i < source.Length; i++)
+                    bits[i] = source[i].value;
+
+                var converted = new DenseTensor<float>(halfTensor.Dimensions);
+                HalfPrecision.FromHalfBits(bits, converted.Buffer.Span);
+                return converted;
+            }
+
+            throw new NotSupportedException($"Model output '{name}' has an unsupported element type " +
+                                            $"({value.GetType().Name}). Use an FP32 or FP16 YOLOv5 ONNX export.");
         }
 
         /// <summary>
@@ -454,11 +507,7 @@ namespace Yolov5Net.Scorer
                         foreach (var item in _model.Outputs) // add outputs for processing
                         {
                             if (item is not null)
-                            {
-                                var firstResult = inferenceResults.First(x => x.Name == item).Value as DenseTensor<float>;
-                                if (firstResult is not null)
-                                    output.Add(firstResult);
-                            }
+                                output.Add(ReadFloatOutput(inferenceResults, item));
                         }
 
                         List<YoloPrediction> predictions = ParseOutput(output.ToArray(), image, minConfidence);
@@ -537,7 +586,17 @@ namespace Yolov5Net.Scorer
             {
                 var inputName     = inputMetadata.Keys.First();
                 var imageMetadata = inputMetadata[inputName];
-                
+
+                _inputName = inputName;
+                _inputIsHalf = imageMetadata.ElementDataType switch
+                {
+                    TensorElementType.Float   => false,
+                    TensorElementType.Float16 => true,
+                    _ => throw new NotSupportedException(
+                             $"Model input '{inputName}' has element type {imageMetadata.ElementDataType}. " +
+                             "Use an FP32 or FP16 YOLOv5 ONNX export.")
+                };
+
                 if (imageMetadata.Dimensions[1] > 0)
                     _model.Depth  = imageMetadata.Dimensions[1];
                 if (imageMetadata.Dimensions[2] > 0)

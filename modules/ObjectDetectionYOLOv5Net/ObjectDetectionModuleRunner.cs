@@ -253,7 +253,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         
         private string GetStandardModelPath()
         {
-            return _modelDir + DetectionRequestOptions.GetStandardModelFileName(_mode);
+            return DetectionRequestOptions.ResolveStandardModelPath(_modelDir, _customDir, _mode);
         }
 
         /// <summary>
@@ -280,7 +280,8 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             if (detector is null || !detector.IsLoaded)
             {
                 detector?.Dispose(); // failed loads are never cached, so this instance is ours to release
-                return new ModuleErrorResponse($"Unable to load model {Path.GetFileNameWithoutExtension(modelPath)}");
+                string reason = detector?.LoadError is { Length: > 0 } loadError ? $": {loadError}" : string.Empty;
+                return new ModuleErrorResponse($"Unable to load model {Path.GetFileNameWithoutExtension(modelPath)}{reason}");
             }
 
             if (ShowTrace)
@@ -292,14 +293,14 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 Console.WriteLine($"Trace: Start Predict: {traceSW.ElapsedMilliseconds}ms");
 
             Stopwatch sw = Stopwatch.StartNew();
-            List<YoloPrediction>? yoloResult = detector.Predict(file.data, minConfidence);
+            List<YoloPrediction>? yoloResult = detector.Predict(file.data, minConfidence, out string? predictError);
             long inferenceMs = sw.ElapsedMilliseconds;
 
             if (ShowTrace)
                 Console.WriteLine($"Trace: End Predict: {traceSW.ElapsedMilliseconds}ms");
 
             if (yoloResult == null)
-                return new ModuleErrorResponse("Yolo returned null.");
+                return new ModuleErrorResponse($"Detection failed: {predictError ?? "the model returned no result."}");
 
             if (ShowTrace)
                 Console.WriteLine($"Trace: Start Processing results: {traceSW.ElapsedMilliseconds}ms");

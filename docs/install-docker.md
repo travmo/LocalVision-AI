@@ -21,6 +21,16 @@ mkdir -p "$HOME/localvision-nightly/data" "$HOME/localvision-nightly/modules" "$
 
 Place compatible models in the custom-models directory before inference testing.
 
+### Getting a model
+
+The image ships without model weights. Any YOLOv5 object detection model exported to ONNX at FP32 or FP16 precision works; the model's own class names are used when the export includes them.
+
+- **Custom endpoint:** a file named `<name>.onnx` in custom-models is served at `/v1/vision/custom/<name>`. Blue Iris custom model names such as `ipcam-general` are matched regardless of case.
+- **Standard endpoint:** `/v1/vision/detection` uses `yolov5m.onnx` (or `yolov5s.onnx`, `yolov5l.onnx`, `yolov5n.onnx` for the small, large and tiny sizes). When the image's bundled assets folder has no such file, the same name in custom-models is used, so one mounted folder can hold every model.
+- **Exporting your own:** with the Ultralytics YOLOv5 repository, `python export.py --weights yolov5m.pt --include onnx` produces a compatible FP32 model. Pre-exported ONNX files from YOLOv5 releases are FP16 and also work. Review the license of any weights you use.
+
+After adding a model, call `POST /v1/vision/custom/list` to confirm it is listed; no restart is needed. A model that cannot be loaded or run now returns an error naming the problem instead of "No objects found".
+
 ```sh
 docker pull ghcr.io/travmo/localvision-ai:nightly
 docker run -d --name localvision-nightly \
@@ -68,7 +78,8 @@ See the [Unraid template guide](../deploy/unraid/README.md). Existing installati
 
 ## Troubleshooting
 
-- Empty model list: check ONNX model compatibility, read permissions and the exact custom-model mount.
+- Empty model list: check the file has a `.onnx` extension, read permissions and the exact custom-model mount.
+- "Unable to load model" or "Detection failed": the message gives the reason. Use a YOLOv5 ONNX export at FP32 or FP16 precision.
 - Port collision: choose a different host port, leaving the internal port unchanged.
 - Missing historical telemetry: verify the configuration mount is persistent and writable.
 - Slow inference: check resource allocation and worker status; do not assume a GPU is available.

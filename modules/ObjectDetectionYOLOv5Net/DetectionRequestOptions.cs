@@ -101,6 +101,22 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         }
 
         /// <summary>
+        /// Finds the standard detection model. The bundled assets folder is used first; when the
+        /// model is not there (the Docker image ships without weights), the custom models folder
+        /// is tried with the same file name, so a single mounted folder can hold every model.
+        /// Returns the assets path when neither exists, so the caller reports a missing model.
+        /// </summary>
+        public static string ResolveStandardModelPath(string modelDirectory, string? customDirectory, string? modelSize)
+        {
+            string fileName = GetStandardModelFileName(modelSize);
+            string primary  = Path.Combine(modelDirectory, fileName);
+            if (File.Exists(primary) || string.IsNullOrEmpty(customDirectory))
+                return primary;
+
+            return ResolveCustomModelPath(customDirectory, Path.GetFileNameWithoutExtension(fileName)) ?? primary;
+        }
+
+        /// <summary>
         /// Ensures a directory path ends with exactly one separator.
         /// </summary>
         public static string WithTrailingSeparator(string directory)

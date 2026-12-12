@@ -141,5 +141,39 @@ namespace CodeProject.AI.SDK.Tests
                 Directory.Delete(root, recursive: true);
             }
         }
+
+        [Fact]
+        public void StandardModelFallsBackToCustomModelsFolder()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "lv-standard-" + Guid.NewGuid().ToString("N"));
+            string assets = Path.Combine(root, "assets");
+            string custom = Path.Combine(root, "custom-models");
+            Directory.CreateDirectory(assets);
+            Directory.CreateDirectory(custom);
+            try
+            {
+                // Neither folder has the model: the assets path is returned so the load reports it missing.
+                Assert.Equal(Path.Combine(assets, "yolov5m.onnx"),
+                             DetectionRequestOptions.ResolveStandardModelPath(assets, custom, "medium"));
+
+                // A model in the mounted custom models folder is used when assets has none.
+                File.WriteAllText(Path.Combine(custom, "YOLOv5m.onnx"), "x");
+                string resolved = DetectionRequestOptions.ResolveStandardModelPath(assets, custom, "Medium");
+                Assert.Equal("yolov5m.onnx", Path.GetFileName(resolved), ignoreCase: true);
+                Assert.StartsWith(custom, resolved);
+
+                // The bundled assets model still wins when present.
+                File.WriteAllText(Path.Combine(assets, "yolov5m.onnx"), "x");
+                Assert.Equal(Path.Combine(assets, "yolov5m.onnx"),
+                             DetectionRequestOptions.ResolveStandardModelPath(assets, custom, "medium"));
+
+                Assert.Equal(Path.Combine(assets, "yolov5s.onnx"),
+                             DetectionRequestOptions.ResolveStandardModelPath(assets, null, "small"));
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 }
