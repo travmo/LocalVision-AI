@@ -20,7 +20,7 @@ env:
 jobs:
   source-evidence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
@@ -91,7 +91,7 @@ jobs:
             [[ "$ver" =~ ^[A-Za-z0-9.+:~_-]+$ ]]
             dest="$root/packages/$pkg"
             mkdir -p "$dest"
-            if (cd "$dest" && timeout 150 apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=1 source --download-only --only-source "$pkg=$ver") > "$root/logs/$pkg.log" 2>&1 &&
+            if (cd "$dest" && timeout 900 apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=3 source --download-only --only-source "$pkg=$ver") > "$root/logs/$pkg.log" 2>&1 &&
               python3 - "$dest" "$pkg" "$ver" <<'PY'
           import hashlib, pathlib, re, sys
           path, name, version = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -114,6 +114,7 @@ jobs:
               printf '%s\t%s\tverified\n' "$pkg" "$ver" >> "$root/results.tsv"
             else
               printf '%s\t%s\tmissing_or_invalid\n' "$pkg" "$ver" >> "$root/results.tsv"
+              echo "::group::$pkg $ver failure log"; tail -n 40 "$root/logs/$pkg.log" || true; ls -la "$dest" || true; echo "::endgroup::"
               rm -rf "$dest"
             fi
           done < "$root/source-identities.tsv"
