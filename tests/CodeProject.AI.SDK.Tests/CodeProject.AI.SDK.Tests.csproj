@@ -32,6 +32,7 @@
   <ItemGroup>
     <!-- Dependency-free request rules from the object detection module, tested without ONNX Runtime. -->
     <Compile Include="..\..\modules\ObjectDetectionYOLOv5Net\DetectionRequestOptions.cs" Link="Modules\DetectionRequestOptions.cs" />
+    <Compile Include="..\..\modules\ObjectDetectionYOLOv5Net\HalfPrecision.cs" Link="Modules\HalfPrecision.cs" />
   </ItemGroup>
 
   <ItemGroup>
