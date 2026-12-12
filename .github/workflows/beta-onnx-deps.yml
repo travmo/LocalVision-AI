@@ -1,0 +1,67 @@
+name: Beta ONNX Runtime pinned dependency sources
+on:
+  push:
+    branches: [beta-evidence-61640d6]
+    paths: ['.github/workflows/beta-onnx-deps.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-onnx-deps
+  cancel-in-progress: false
+env:
+  ORT_COMMIT: fab30a46491a40f5e4c968b80e8a59acbbb91b53
+  NATIVE_RUN: '48878481566'
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Read pinned dependency list from preserved ONNX Runtime source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p prior evidence/{archives,logs}
+          gh run download "$NATIVE_RUN" --repo travmo/LocalVision-AI --name frozen-beta-native-source-evidence --dir prior
+          (cd prior && sha256sum -c SHA256SUMS)
+          archive="prior/archives/onnxruntime-$ORT_COMMIT.tar.gz"
+          test -s "$archive"
+          tar -xOf "$archive" "onnxruntime-$ORT_COMMIT/cmake/deps.txt" > evidence/deps.txt
+          # Format: name;url;sha1 (comments start with #).
+          grep -vE '^\s*(#|$)' evidence/deps.txt > evidence/deps-pinned.txt
+          wc -l evidence/deps-pinned.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Download and verify each pinned archive
+        run: |
+          set -euo pipefail
+          printf 'name\tsha1\tstatus\turl\n' > evidence/results.tsv
+          while IFS=';' read -r name url sha1 rest; do
+            name="${name//[[:space:]]/}"; url="${url//[[:space:]]/}"; sha1="${sha1//[[:space:]]/}"
+            [[ "$name" =~ ^[A-Za-z0-9_.+-]+$ ]] || { printf '%s\t%s\tbad_name\t%s\n' "$name" "$sha1" "$url" >> evidence/results.tsv; continue; }
+            [[ "$sha1" =~ ^[0-9a-f]{40}$ ]] || { printf '%s\t%s\tbad_hash\t%s\n' "$name" "$sha1" "$url" >> evidence/results.tsv; continue; }
+            [[ "$url" == https://* ]] || { printf '%s\t%s\tnot_https\t%s\n' "$name" "$sha1" "$url" >> evidence/results.tsv; continue; }
+            base="${url##*/}"; base="${base%%\?*}"
+            out="evidence/archives/$name-$base"
+            if curl --fail --location --silent --show-error --retry 2 --connect-timeout 20 --max-time 600 --max-filesize 900000000 -o "$out" "$url" 2> "evidence/logs/$name.log" &&
+               echo "$sha1  $out" | sha1sum -c --quiet - >> "evidence/logs/$name.log" 2>&1; then
+              printf '%s\t%s\tverified_sha1\t%s\n' "$name" "$sha1" "$url" >> evidence/results.tsv
+            else
+              rm -f "$out"
+              printf '%s\t%s\tunavailable_or_mismatch\t%s\n' "$name" "$sha1" "$url" >> evidence/results.tsv
+            fi
+          done < evidence/deps-pinned.txt
+          (cd evidence && find archives -type f -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          column -t -s $'\t' evidence/results.tsv | cut -c1-160
+          printf 'Verified: %s\n' "$(grep -c $'\tverified_sha1\t' evidence/results.tsv)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain pinned dependency sources (not a release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-onnxruntime-pinned-dependency-sources
+          path: evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Report unavailable sources
+        run: |
+          if grep -vE $'\tverified_sha1\t|^name\t' evidence/results.tsv; then exit 1; fi
