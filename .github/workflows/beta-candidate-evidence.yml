@@ -70,8 +70,12 @@ jobs:
               echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe restricted multiverse"
             done
             echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe restricted multiverse"
-            for suite in noble noble-updates noble-security; do
-              echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT $suite main universe restricted multiverse"
+            # The base image can carry package versions that were superseded before
+            # this build, so also read the snapshot used for the frozen candidate.
+            for snap in "$SNAPSHOT" 20261206T140000Z; do
+              for suite in noble noble-updates noble-security; do
+                echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/$snap $suite main universe restricted multiverse"
+              done
             done
           } > "$RUNNER_TEMP/lv-sources.list"
           cp "$RUNNER_TEMP/lv-sources.list" evidence/sources.list
@@ -80,6 +84,11 @@ jobs:
           sudo find "$RUNNER_TEMP/lv-source-lists" -maxdepth 1 -type f -name '*InRelease' -exec cp {} evidence/indices/ \;
           sudo chown -R "$(id -u):$(id -g)" evidence/indices
           find evidence/indices -type f | grep -q .
+          # Record newer source versions available for packages the candidate carries.
+          while IFS=$'\t' read -r pkg ver; do
+            newest=$(apt-cache -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" showsrc "$pkg" 2>/dev/null | awk '/^Version:/{print $2}' | sort -V | tail -1)
+            if [ -n "$newest" ] && [ "$newest" != "$ver" ]; then printf '%s\t%s\t%s\n' "$pkg" "$ver" "$newest"; fi
+          done < evidence/source-identities.tsv | tee evidence/compare/newer-source-versions.tsv
       - name: Download and verify exact source packages
         run: |
           set -euo pipefail
