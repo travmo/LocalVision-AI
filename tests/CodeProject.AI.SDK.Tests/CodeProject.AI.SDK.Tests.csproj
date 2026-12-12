@@ -30,6 +30,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Dependency-free request rules from the object detection module, tested without ONNX Runtime. -->
+    <Compile Include="..\..\modules\ObjectDetectionYOLOv5Net\DetectionRequestOptions.cs" Link="Modules\DetectionRequestOptions.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="test.jpg">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
