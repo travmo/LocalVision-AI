@@ -1,0 +1,115 @@
+name: Beta source bundle (0.1.0-beta.1, 61640d6)
+on:
+  push:
+    branches: [beta-evidence-61640d6]
+    paths: ['.github/workflows/beta-source-bundle.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-source-bundle
+  cancel-in-progress: false
+env:
+  VERSION: 0.1.0-beta.1
+  REVISION: 61640d61f45e88910432f7c3ca88ed388ee040e0
+  MANIFEST: sha256:3fc86a920407c80a972607d9652c721ee048a433e23d29b0039756fd7fcc3115
+  IMAGE_ID: sha256:3b86e594933f43a25d9badff32acbdf520f9e279f4542dc1617147da04c503e0
+  CANDIDATE_RUN: '48934238220'
+  UBUNTU_RUN: '48948255641'
+  ORT_DEPS_RUN: '48947369085'
+  NATIVE_RUN: '48878481566'
+  SKIA_DEPS_RUN: '47715215633'
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /
+      - name: Retrieve and verify evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p in/{ubuntu,ortdeps,native,skiadeps,nuget}
+          gh run download "$UBUNTU_RUN" --repo travmo/LocalVision-AI --name beta-candidate-source-evidence-61640d6 --dir in/ubuntu
+          gh run download "$ORT_DEPS_RUN" --repo travmo/LocalVision-AI --name beta-onnxruntime-pinned-dependency-sources --dir in/ortdeps
+          gh run download "$NATIVE_RUN" --repo travmo/LocalVision-AI --name frozen-beta-native-source-evidence --dir in/native
+          gh run download "$SKIA_DEPS_RUN" --repo travmo/LocalVision-AI --name frozen-beta-skia-dependency-sources --dir in/skiadeps
+          gh run download "$CANDIDATE_RUN" --repo travmo/LocalVision-AI --name "localvision-nuget-$REVISION" --dir in/nuget
+          for d in ubuntu ortdeps native skiadeps; do (cd "in/$d" && sha256sum -c --quiet SHA256SUMS); done
+          test "$(cat in/ubuntu/revision.txt)" = "$REVISION"
+          test "$(cat in/ubuntu/image-id.txt)" = "$IMAGE_ID"
+          test "$(cat in/ubuntu/manifest-digest.txt)" = "$MANIFEST"
+          fail=0
+          if tail -n +2 in/ubuntu/results.tsv | grep -v $'\tverified$'; then fail=1; fi
+          if tail -n +2 in/ortdeps/results.tsv | grep -v $'\tverified_sha1\t'; then fail=1; fi
+          if tail -n +2 in/native/results.tsv | grep -v $'\tverified_git_commit$'; then fail=1; fi
+          if tail -n +2 in/skiadeps/results.tsv | grep -v $'\tverified_git_commit$'; then fail=1; fi
+          test "$fail" = 0
+      - name: Assemble bundle parts
+        run: |
+          set -euo pipefail
+          name="localvision-ai-$VERSION-source"
+          root="$RUNNER_TEMP/b"
+          mkdir -p "$root"/{project,ubuntu,native,notices} out
+          # Project source at the exact image revision, plus its licence files.
+          cp in/ubuntu/project/*.tar.gz "$root/project/"
+          git -c protocol.file.allow=never clone -q --no-checkout https://github.com/travmo/LocalVision-AI.git "$RUNNER_TEMP/src"
+          git -C "$RUNNER_TEMP/src" checkout -q "$REVISION"
+          cp "$RUNNER_TEMP/src/LICENCE.md" "$RUNNER_TEMP/src/THIRD-PARTY-NOTICES.md" "$root/notices/"
+          cp "$RUNNER_TEMP/src/modules/ObjectDetectionYOLOv5Net/LICENSE" "$root/notices/YOLOv5Net-LICENSE"
+          cp -r in/nuget "$root/notices/nuget-packages"
+          # Ubuntu source packages for every OS package in the image.
+          cp -r in/ubuntu/packages in/ubuntu/indices "$root/ubuntu/"
+          cp in/ubuntu/{sources.list,os-source-packages.tsv,os-release.txt,source-identities.tsv,results.tsv} "$root/ubuntu/"
+          # Native library sources: ONNX Runtime, SkiaSharp, Skia and their pinned dependencies.
+          mkdir -p "$root/native/upstream" "$root/native/onnxruntime-deps" "$root/native/skia-deps"
+          find in/native/archives -name '*.tar.gz' ! -name 'localvision-*' -exec cp {} "$root/native/upstream/" \;
+          find in/ortdeps/archives -type f ! -name 'protoc_*' -exec cp {} "$root/native/onnxruntime-deps/" \;
+          cp in/ortdeps/deps.txt "$root/native/onnxruntime-deps/deps.txt"
+          cp in/skiadeps/archives/* "$root/native/skia-deps/"
+          cp in/skiadeps/selected-dependencies.tsv "$root/native/skia-deps/"
+          cat > "$root/README-SOURCE.md" <<EOF
+          # LocalVision AI $VERSION corresponding source
+
+          This bundle holds the source for the LocalVision AI container image:
+
+          - Image: ghcr.io/travmo/localvision-ai@$MANIFEST
+          - Image config ID: $IMAGE_ID
+          - Project revision: $REVISION
+
+          Parts:
+
+          - project: the exact LocalVision AI source (SSPL-1.0) that built the image.
+          - ubuntu: Ubuntu source packages for every OS package in the image, with the signed index files used to fetch them. Each package's .dsc lists checksums for its files.
+          - native: source for ONNX Runtime 1.32.0 and SkiaSharp 2.88.8 at the commits their NuGet packages name, and the dependencies those builds pin (including Eigen for ONNX Runtime and expat, FreeType, libjpeg-turbo, libpng, libwebp, zlib and piex for Skia). Prebuilt protoc binaries listed in ONNX Runtime's deps.txt are left out because they are build tools, not source.
+          - notices: project licence, third-party notices and the license and notice files of every NuGet package in the image.
+
+          Verify a part with: sha256sum -c SHA256SUMS (inside the extracted part).
+          This bundle is provided at no charge alongside the release. It is not legal advice.
+          EOF
+          sed -i 's/^          //' "$root/README-SOURCE.md"
+          for part in project ubuntu native notices; do
+            (cd "$root/$part" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+            tar -C "$root" --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-12-12 00:00Z' -cf "out/$name-$part.tar" "$part"
+          done
+          cp "$root/README-SOURCE.md" out/
+          (cd out && sha256sum *.tar README-SOURCE.md > "$name-SHA256SUMS")
+          ls -la out
+          # GitHub release assets must each be under 2 GiB.
+          for f in out/*.tar; do test "$(stat -c %s "$f")" -lt 2000000000; done
+          {
+            echo "### Source bundle $VERSION"
+            echo '```'
+            (cd out && ls -la && cat "$name-SHA256SUMS")
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain bundle ready for the release (not published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: localvision-ai-0.1.0-beta.1-source-bundle
+          path: out/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
