@@ -33,11 +33,20 @@ All of these are CI artifacts kept for 90 days. They are evidence, not the long-
 
 glibc 2.39-0ubuntu8.12 and libzstd 1.5.5+dfsg2-2build1.1 come from the base image and were already superseded in the Ubuntu archive when the image was built, so their sources were taken from the 2026-12-06 snapshot.
 
-## Proposed long-term source hosting (needs a decision)
+## Long-term source hosting
 
-Attach a corresponding-source bundle to the GitHub release for each beta, built by a workflow from the artifacts above with a SHA-256 manifest and the notices. Release assets cost users nothing, last as long as the release, and sit next to the release notes that point to the image. Add a short source notice in the image and README that names the release page, which also covers MPL's requirement to tell recipients where the source is.
+Decided on 2026-12-12: attach the corresponding-source bundle to the GitHub release for each beta. Release assets cost users nothing, last as long as the release, and sit next to the release notes that point to the image. A short source notice in the release notes and README should name the release page, which also covers MPL's requirement to tell recipients where the source is.
 
-An alternative is pushing the bundle to GHCR as an OCI artifact next to the image. That keeps source and image in one registry but is less familiar to most users.
+The bundle for 0.1.0-beta.1 is built and waiting as a CI artifact, [run 49000102686](https://github.com/travmo/LocalVision-AI/actions/runs/49000102686), kept until 2027-03-12. It has four parts, each under the 2 GiB release asset limit, plus a README and a SHA-256 list:
+
+| Part | Size | Contents |
+| --- | --- | --- |
+| project | 10 MB | LocalVision AI source at 61640d6 |
+| ubuntu | 371 MB | Ubuntu source packages for every OS package in the image, with the signed indices |
+| native | 875 MB | ONNX Runtime, SkiaSharp, Skia and depot_tools at their exact commits, ONNX Runtime's pinned dependencies (without prebuilt protoc binaries) and Skia's bundled libraries |
+| notices | 5 MB | Project licence, third-party notices and every NuGet package's license and notice files |
+
+Nothing is attached or published until the release itself is approved.
 
 ## Other findings
 
@@ -46,5 +55,5 @@ An alternative is pushing the bundle to GHCR as an OCI artifact next to the imag
 ## Still open
 
 - Legal confirmation that the approach above meets the SSPL, GPL/LGPL (Ubuntu), MPL and FTL terms.
-- Choosing and building the long-term source hosting.
+- Attaching the bundle and adding the source notice when the release is approved.
 - The other beta gates in issue 1: operator acceptance with existing Blue Iris models, a stability trial and explicit publication approval.
