@@ -1,0 +1,135 @@
+name: Beta candidate source evidence (61640d6)
+on:
+  push:
+    branches: [beta-evidence-61640d6]
+    paths: ['.github/workflows/beta-candidate-evidence.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: beta-candidate-evidence
+  cancel-in-progress: false
+env:
+  REVISION: 61640d61f45e88910432f7c3ca88ed388ee040e0
+  IMAGE_ID: sha256:3b86e594933f43a25d9badff32acbdf520f9e279f4542dc1617147da04c503e0
+  MANIFEST: sha256:3fc86a920407c80a972607d9652c721ee048a433e23d29b0039756fd7fcc3115
+  CANDIDATE_RUN: '48934238220'
+  FROZEN_REVISION: f493fce7deb051b999f7d6c57395530d2b88e54e
+  FROZEN_RUN: '47658672362'
+  SNAPSHOT: 20261212T050000Z
+jobs:
+  source-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REVISION }}
+          path: project
+          fetch-depth: 1
+      - name: Retrieve candidate and frozen dependency inventories
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/compare candidate-input frozen-input candidate-nuget frozen-nuget
+          gh run download "$CANDIDATE_RUN" --repo travmo/LocalVision-AI --name "localvision-dependencies-$REVISION" --dir candidate-input
+          gh run download "$CANDIDATE_RUN" --repo travmo/LocalVision-AI --name "localvision-nuget-$REVISION" --dir candidate-nuget
+          gh run download "$FROZEN_RUN" --repo travmo/LocalVision-AI --name "localvision-dependencies-$FROZEN_REVISION" --dir frozen-input
+          gh run download "$FROZEN_RUN" --repo travmo/LocalVision-AI --name "localvision-nuget-$FROZEN_REVISION" --dir frozen-nuget
+          test "$(cat candidate-input/revision.txt)" = "$REVISION"
+          test "$(cat candidate-input/image-id.txt)" = "$IMAGE_ID"
+          cp candidate-input/{revision.txt,image-id.txt,os-source-packages.tsv,os-release.txt} evidence/
+          printf '%s\n' "$MANIFEST" > evidence/manifest-digest.txt
+          cut -f3,4 evidence/os-source-packages.tsv | LC_ALL=C sort -u > evidence/source-identities.tsv
+          cut -f3,4 frozen-input/os-source-packages.tsv | LC_ALL=C sort -u > frozen-identities.tsv
+          LC_ALL=C comm -13 frozen-identities.tsv evidence/source-identities.tsv > evidence/compare/os-sources-new-or-changed.tsv
+          LC_ALL=C comm -23 frozen-identities.tsv evidence/source-identities.tsv > evidence/compare/os-sources-dropped.tsv
+          diff -u frozen-input/os-release.txt evidence/os-release.txt > evidence/compare/os-release.diff || true
+          diff -ru frozen-nuget candidate-nuget > evidence/compare/nuget.diff || true
+          {
+            echo "Candidate source identities: $(wc -l < evidence/source-identities.tsv)"
+            echo "New or changed since frozen candidate: $(wc -l < evidence/compare/os-sources-new-or-changed.tsv)"
+            echo "Dropped since frozen candidate: $(wc -l < evidence/compare/os-sources-dropped.tsv)"
+            echo "NuGet inventory diff lines: $(wc -l < evidence/compare/nuget.diff)"
+          } | tee evidence/compare/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          cat evidence/compare/os-sources-new-or-changed.tsv
+      - name: Archive exact project source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/project
+          cd project
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          git archive --format=tar.gz --prefix="localvision-ai-$REVISION/" HEAD > "../evidence/project/localvision-ai-$REVISION.tar.gz"
+      - name: Fetch signed Ubuntu source indices
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lv-source-lists/partial"
+          {
+            for suite in noble noble-updates; do
+              echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe restricted multiverse"
+            done
+            echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe restricted multiverse"
+            for suite in noble noble-updates noble-security; do
+              echo "deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT $suite main universe restricted multiverse"
+            done
+          } > "$RUNNER_TEMP/lv-sources.list"
+          cp "$RUNNER_TEMP/lv-sources.list" evidence/sources.list
+          sudo apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=2 update
+          mkdir -p evidence/indices
+          sudo find "$RUNNER_TEMP/lv-source-lists" -maxdepth 1 -type f -name '*InRelease' -exec cp {} evidence/indices/ \;
+          sudo chown -R "$(id -u):$(id -g)" evidence/indices
+          find evidence/indices -type f | grep -q .
+      - name: Download and verify exact source packages
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/evidence"
+          mkdir -p "$root/packages" "$root/logs"
+          printf 'source\tversion\tstatus\n' > "$root/results.tsv"
+          while IFS=$'\t' read -r pkg ver; do
+            [[ "$pkg" =~ ^[a-z0-9][a-z0-9+.-]+$ ]]
+            [[ "$ver" =~ ^[A-Za-z0-9.+:~_-]+$ ]]
+            dest="$root/packages/$pkg"
+            mkdir -p "$dest"
+            if (cd "$dest" && timeout 150 apt-get -o Dir::Etc::sourcelist="$RUNNER_TEMP/lv-sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lv-source-lists" -o Acquire::Retries=1 source --download-only --only-source "$pkg=$ver") > "$root/logs/$pkg.log" 2>&1 &&
+              python3 - "$dest" "$pkg" "$ver" <<'PY'
+          import hashlib, pathlib, re, sys
+          path, name, version = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          files = list(path.glob("*.dsc"))
+          assert len(files) == 1, "Expected exactly one DSC"
+          text = files[0].read_text()
+          assert re.search(r"^Source: " + re.escape(name) + r"$", text, re.M)
+          assert re.search(r"^Version: " + re.escape(version) + r"$", text, re.M)
+          match = re.search(r"^Checksums-Sha256:\n((?: [^\n]+\n)+)", text, re.M)
+          assert match, "Missing SHA256 manifest"
+          for line in match[1].splitlines():
+              digest, size, filename = line.split()
+              assert pathlib.Path(filename).name == filename
+              p = path / filename
+              assert p.stat().st_size == int(size), filename
+              with p.open("rb") as f:
+                  assert hashlib.file_digest(f, "sha256").hexdigest() == digest, filename
+          PY
+            then
+              printf '%s\t%s\tverified\n' "$pkg" "$ver" >> "$root/results.tsv"
+            else
+              printf '%s\t%s\tmissing_or_invalid\n' "$pkg" "$ver" >> "$root/results.tsv"
+              rm -rf "$dest"
+            fi
+          done < "$root/source-identities.tsv"
+          (cd "$root" && find packages project -type f -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+          printf 'Verified source packages: ' >> "$GITHUB_STEP_SUMMARY"
+          grep -c $'\tverified$' "$root/results.tsv" >> "$GITHUB_STEP_SUMMARY" || true
+          grep -v $'\tverified$' "$root/results.tsv" || true
+      - name: Retain candidate source evidence for review (not a release)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-candidate-source-evidence-61640d6
+          path: evidence/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Require every source package
+        run: |
+          if grep -q missing_or_invalid evidence/results.tsv; then exit 1; fi
