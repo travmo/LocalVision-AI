@@ -1,0 +1,57 @@
+name: LocalVision OpenVINO validation
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/localvision-openvino.yml'
+      - 'devops/docker-experimental/**'
+      - 'modules/ObjectDetectionYOLOv5Net/**'
+      - 'src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openvino:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the Intel OpenVINO image
+        run: |
+          docker build --target openvino \
+            --build-arg LV_BUILD_REVISION="$GITHUB_SHA" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --file devops/docker-experimental/Dockerfile --tag localvision-openvino:ci .
+      - name: Verify plugin and fail-closed readiness without a GPU
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh localvision-openvino:ci -ec '
+            plugin=/app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/libonnxruntime_providers_openvino_plugin.so
+            test -s "$plugin"
+            test -s /app/licenses/openvino/LICENSE
+            test -s /app/licenses/openvino/third-party-programs.txt
+            ldd "$plugin" > /tmp/plugin-libraries
+            cat /tmp/plugin-libraries
+            ! grep -q "not found" /tmp/plugin-libraries
+          '
+          docker run --detach --name localvision-openvino-ci \
+            --publish 127.0.0.1:32168:32168 localvision-openvino:ci
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:32168/ > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          code="$(curl -sS --output readiness.json --write-out '%{http_code}' http://127.0.0.1:32168/v1/vision/ready)"
+          test "$code" = 503
+          jq -e '.ready == false and .success == false' readiness.json
+          code="$(curl -sS --output detection.json --write-out '%{http_code}' -X POST http://127.0.0.1:32168/v1/vision/detection)"
+          test "$code" = 503
+          jq -e '.ready == false and .success == false' detection.json
+      - name: Collect container logs
+        if: always()
+        run: docker logs localvision-openvino-ci || true

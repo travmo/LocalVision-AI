@@ -113,6 +113,11 @@ namespace CodeProject.AI.Server.Controllers
             if (_verbose)
                 Debug.WriteLine("TRACE: Received call to " + pathSuffix);
 
+            if (_moduleProcessService.OpenVinoWarmupEnabled &&
+                pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase) &&
+                !_moduleProcessService.IsOpenVinoReady())
+                return OpenVinoUnavailable();
+
             // check if this is a forwarded request and if so run locally.
             Microsoft.Extensions.Primitives.StringValues forwardedHeader;
             bool isForwardedRequest = Request.Headers.TryGetValue(CPAI_Forwarded_Header, 
@@ -185,6 +190,24 @@ namespace CodeProject.AI.Server.Controllers
             }
         }
 
+        /// <summary>Indicates whether the GPU detection worker can accept requests.</summary>
+        [HttpGet("vision/ready")]
+        public IActionResult GetVisionReadiness()
+        {
+            Response.Headers.CacheControl = "no-store";
+            if (!_moduleProcessService.OpenVinoWarmupEnabled)
+                return NotFound();
+
+            return _moduleProcessService.IsOpenVinoReady() ? Ok(new { ready = true }) : OpenVinoUnavailable();
+        }
+
+        private IActionResult OpenVinoUnavailable()
+        {
+            Response.Headers.RetryAfter = "1";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { ready = false, success = false, error = "OpenVINO GPU models are not ready." });
+        }
+
         private async Task<IActionResult> SendCommandToModuleAsync(string moduleId, string commandId, string command)
         {
             if (string.IsNullOrEmpty(moduleId) || string.IsNullOrEmpty(commandId))
@@ -198,6 +221,9 @@ namespace CodeProject.AI.Server.Controllers
             string? queue = moduleConfig.LaunchSettings?.Queue;
             if (string.IsNullOrEmpty(queue))
                 return BadRequest("Module does not have a queue");
+
+            if (_moduleProcessService.RequiresOpenVinoWarmup(moduleId) && !_moduleProcessService.IsOpenVinoReady())
+                return OpenVinoUnavailable();
 
             var payload = await CreatePayload("",
                 new RouteQueueInfo("", "POST", queue, command));
