@@ -77,5 +77,11 @@
         /// The name of the file that stores the list of known modules
         /// </summary>
         public const string ModulesListingFilename   = "modules.json";
+
+        /// <summary>Worker environment variable enabling required OpenVINO startup warmup.</summary>
+        public const string OpenVinoWarmupVariable = "CPAI_OPENVINO_WARMUP";
+
+        /// <summary>Signal emitted by the worker after its required OpenVINO inferences succeed.</summary>
+        public const string OpenVinoWarmupComplete = "LocalVision OpenVINO startup warmup complete.";
     };
 }

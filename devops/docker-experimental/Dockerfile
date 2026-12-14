@@ -8,7 +8,7 @@ RUN dotnet publish modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csp
 COPY devops/docker-experimental/collect-runtime-notices.sh devops/docker-experimental/runtime-license-packages.tsv /source/license-review/
 RUN sh /source/license-review/collect-runtime-notices.sh "${NUGET_PACKAGES:-$HOME/.nuget/packages}" /source/license-review/runtime-license-packages.tsv /out/nuget-licenses
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS cpu
 # Refresh the installed util-linux package family using the configured Ubuntu repositories.
 # Keep inference-related NuGet dependencies unchanged during this OS security update.
 RUN apt-get update \
@@ -63,3 +63,34 @@ RUN set -eu; \
 EXPOSE 32168
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1:32168/ || exit 1
 ENTRYPOINT ["dotnet", "CodeProject.AI.Server.dll"]
+
+FROM build AS openvino-build
+RUN dotnet publish modules/ObjectDetectionYOLOv5Net/ObjectDetectionYOLOv5Net.csproj \
+    -c Release -r linux-x64 --self-contained false -p:GpuType=CPU \
+    -p:EnableOpenVinoPlugin=true -o /out/openvino-module
+
+FROM ubuntu:24.04 AS openvino-native
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:3832643158c8c187fcab6db661cde2a8c06a2b3559d95d0f2411ac0e51c5e924 https://files.pythonhosted.org/packages/88/01/4e72a8a65b584f01d6e59eb453bae397b82b2e51df1b5c94efa05e17800b/onnxruntime_ep_openvino-1.8.1-py3-none-manylinux_2_28_x86_64.whl /tmp/openvino.whl
+RUN mkdir -p /out/lib /out/notices \
+    && unzip -qj /tmp/openvino.whl 'onnxruntime_ep_openvino/*.so*' -d /out/lib \
+    && unzip -qj /tmp/openvino.whl 'onnxruntime_ep_openvino/third-party-programs.txt' -d /out/notices \
+    && test -f /out/lib/libonnxruntime_providers_openvino_plugin.so
+ADD --checksum=sha256:778a1886b77e24ec6e0b74872aaf91f8215790b09a0737188d4387b70b0cd51c https://raw.githubusercontent.com/onnxruntime/onnxruntime-ep-openvino/v1.8.1/LICENSE /out/notices/LICENSE
+
+FROM cpu AS openvino
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends intel-opencl-icd \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -r /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin \
+    && sed -i -e 's/"InstallGPU": false/"InstallGPU": true/' \
+              -e 's/"EnableGPU": false/"EnableGPU": true/' \
+       /app/preinstalled-modules/ObjectDetectionYOLOv5Net/modulesettings.docker.json
+COPY --from=openvino-build /out/openvino-module/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
+COPY --from=openvino-native /out/lib/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
+COPY --from=openvino-native /out/notices/ /app/licenses/openvino/
+ENV ServerOptions__RequireOpenVinoWarmup=true
+HEALTHCHECK --interval=5s --timeout=3s --start-period=90s CMD curl -fsS http://127.0.0.1:32168/v1/vision/ready || exit 1
+
+# Keep existing builds on the CPU target unless OpenVINO is requested explicitly.
+FROM cpu AS final
