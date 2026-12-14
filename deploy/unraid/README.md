@@ -4,7 +4,7 @@ These are project-maintained template definitions, not an approved Community App
 
 | Template | Image | Default host port | CPU quota | Memory limit |
 |---|---|---:|---:|---:|
-| localvision-ai-cpu-trial.xml | CPU beta candidate 61640d6 by digest | 32174 | 2 | 4 GiB |
+| localvision-ai-cpu-trial.xml | CPU beta candidate 61640d6 by digest | 32175 | 2 | 4 GiB |
 | localvision-ai-nightly.xml | ghcr.io/travmo/localvision-ai:nightly | 32169 | 2 | 4 GiB |
 | localvision-ai-stable.xml.in | ghcr.io/travmo/localvision-ai:stable (not published) | 32168 | 4 | 8 GiB |
 
