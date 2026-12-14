@@ -47,7 +47,7 @@ jobs:
         run: python3 devops/utils/collect_nuget_licenses.py --cache "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --audit nuget-audit
       - name: Retain resolved NuGet audit evidence
         if: always() && steps.nuget_audit.outcome != 'skipped' && steps.nuget_audit.outcome != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: localvision-nuget-${{ github.sha }}
           path: nuget-audit/
@@ -191,7 +191,7 @@ jobs:
       - name: Inventory exact candidate runtime dependencies
         run: bash devops/utils/inventory_docker.sh localvision-preview:candidate dependency-inventory
       - name: Retain candidate dependency inventory
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: localvision-dependencies-${{ github.sha }}
           path: dependency-inventory/
@@ -212,7 +212,7 @@ jobs:
             "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$tag" \
             "$(docker image inspect -f '{{.Id}}' "$tag")" > preview-export/build-info.txt
       - name: Upload validated preview artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: localvision-preview-${{ github.sha }}
           path: preview-export/
@@ -264,7 +264,7 @@ jobs:
       contents: read
     steps:
       - name: Retrieve the exact validated image artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: localvision-preview-${{ github.sha }}
           path: scan-input
@@ -334,12 +334,12 @@ jobs:
           print(summary)
           PY
       - name: Download exact image dependency inventory
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: localvision-dependencies-${{ github.sha }}
           path: dependency-inventory
       - name: Download independent NuGet audit
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: localvision-nuget-${{ github.sha }}
           path: nuget-audit
@@ -352,7 +352,7 @@ jobs:
           python3 audit-source/devops/utils/compare_nuget_inventory.py dependency-inventory nuget-audit security-report/nuget-summary.md
       - name: Retain vulnerability findings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: localvision-security-${{ github.sha }}
           path: security-report/

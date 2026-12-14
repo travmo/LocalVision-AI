@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build image
         run: docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} --label org.opencontainers.image.revision=${{ github.sha }} -f devops/docker-experimental/Dockerfile -t cpai-experimental:cpu .
       - name: Smoke test server
@@ -47,7 +47,7 @@ jobs:
           docker push "$IMAGE:develop"
       - name: Export image
         run: docker save cpai-experimental:cpu | gzip > cpai-experimental-cpu.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: cpai-experimental-cpu
           path: cpai-experimental-cpu.tar.gz
