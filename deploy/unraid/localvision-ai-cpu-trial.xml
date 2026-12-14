@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Container version="2">
+  <Name>LocalVision-AI-CPU-Trial</Name>
+  <Repository>ghcr.io/travmo/localvision-ai@sha256:3fc86a920407c80a972607d9652c721ee048a433e23d29b0039756fd7fcc3115</Repository>
+  <!-- Source revision: 61640d61f45e88910432f7c3ca88ed388ee040e0 -->
+  <Registry>https://github.com/users/travmo/packages/container/package/localvision-ai</Registry>
+  <Project>https://github.com/travmo/LocalVision-AI</Project>
+  <Support>https://github.com/travmo/LocalVision-AI/issues</Support>
+  <Overview>Digest-pinned CPU beta candidate for isolated testing on Linux x86-64. Supply compatible ONNX models. Keep the service on a trusted LAN.</Overview>
+  <Category>Tools:Utilities</Category>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]:[PORT:32168]/</WebUI>
+  <ExtraParams>--cpus=2 --memory=4g --restart=no --tmpfs /tmp:rw,nosuid,nodev,size=2g,mode=1777</ExtraParams>
+  <PostArgs/>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/travmo/LocalVision-AI/a3a3597d2a5618751904c3d790b555ee8affdd71/src/server/wwwroot/assets/localvision-mark.png</Icon>
+  <Beta>True</Beta>
+  <License>SSPL-1.0</License>
+  <Config Name="WebUI and API port" Target="32168" Default="32175" Mode="tcp" Description="Host port for the trial dashboard and API. Choose a free port." Type="Port" Display="always" Required="true" Mask="false">32175</Config>
+  <Config Name="Server configuration" Target="/etc/codeproject/ai" Default="/mnt/user/appdata/LocalVision-AI-CPU-Trial/data" Mode="rw" Description="Independent persistent configuration. Do not reuse an active server's configuration." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-CPU-Trial/data</Config>
+  <Config Name="Installed modules" Target="/app/modules" Default="/mnt/user/appdata/LocalVision-AI-CPU-Trial/modules" Mode="rw" Description="Independent module storage." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-CPU-Trial/modules</Config>
+  <Config Name="Custom ONNX models" Target="/app/preinstalled-modules/ObjectDetectionYOLOv5Net/custom-models" Default="/mnt/user/appdata/LocalVision-AI-CPU-Trial/custom-models" Mode="ro" Description="Read-only directory of compatible ONNX models. Select an existing directory or populate a dedicated directory before testing inference." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/LocalVision-AI-CPU-Trial/custom-models</Config>
+  <Config Name="ASP.NET temporary directory" Target="ASPNETCORE_TEMP" Default="/tmp" Mode="" Description="Use the RAM-backed temporary filesystem." Type="Variable" Display="advanced" Required="true" Mask="false">/tmp</Config>
+</Container>
