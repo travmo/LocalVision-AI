@@ -1,6 +1,13 @@
 name: LocalVision OpenVINO validation
 
 on:
+  push:
+    branches: [docker/intel-openvino-trial]
+    paths:
+      - '.github/workflows/localvision-openvino.yml'
+      - 'devops/docker-experimental/**'
+      - 'modules/ObjectDetectionYOLOv5Net/**'
+      - 'src/**'
   pull_request:
     branches: [develop]
     paths:
@@ -17,6 +24,9 @@ jobs:
   openvino:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
       - name: Build the Intel OpenVINO image
@@ -55,3 +65,24 @@ jobs:
       - name: Collect container logs
         if: always()
         run: docker logs localvision-openvino-ci || true
+      - name: Store the trial image in GHCR
+        # Only commits on the OpenVINO trial branch are published, to a separate package from the
+        # public CPU image, so the GPU build can be pulled for hardware trials. This package holds
+        # OpenVINO and Intel OpenCL binaries: keep it private until their distribution review is done.
+        if: github.repository == 'travmo/LocalVision-AI' && github.ref == 'refs/heads/docker/intel-openvino-trial'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/travmo/localvision-ai-openvino"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          for tag in "preview-${GITHUB_SHA}" trial; do
+            docker tag localvision-openvino:ci "$image:$tag"
+            for attempt in 1 2 3; do
+              if docker push "$image:$tag"; then break; fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 10))"
+            done
+            echo "Trial image: $image:$tag" >> "$GITHUB_STEP_SUMMARY"
+          done
