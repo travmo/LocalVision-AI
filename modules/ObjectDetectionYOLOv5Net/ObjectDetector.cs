@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
@@ -84,11 +86,26 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 ?? throw new InvalidOperationException("OpenVINO did not find the Intel GPU.");
         });
 
+        // The integrated GPU is shared with other work on the host (Plex transcoding, for one).
+        // Submitting one inference at a time keeps the driver's queue short, and lets the worker's
+        // watchdog tell when a single run has stalled.
+        private static readonly object OpenVinoGpuLock = new();
+        private static long _openVinoInferenceStarted;
+
+        /// <summary>
+        /// The Stopwatch timestamp at which the current OpenVINO GPU inference started, or 0 when
+        /// no inference is running.
+        /// </summary>
+        public static long OpenVinoInferenceStartedTimestamp => Interlocked.Read(ref _openVinoInferenceStarted);
+
         private SessionOptions CreateOpenVinoSessionOptions()
         {
             var options = new SessionOptions();
             try
             {
+                // Input and output buffers are small and fixed in size. Without the CPU arena,
+                // freed buffers go back to the system instead of growing a cache.
+                options.EnableCpuMemArena = false;
                 options.AppendExecutionProvider(OrtEnv.Instance(), new[] { OpenVinoGpu.Value },
                     new Dictionary<string, string>
                     {
@@ -341,7 +358,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
             try
             {
-                return _scorer.Predict(image, minConfidence: minConfidence);
+                return RunScorer(image, minConfidence);
             }
             catch (Exception ex)
             {
@@ -380,7 +397,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
             try
             {
-                return _scorer.Predict(image, minConfidence: minConfidence);
+                return RunScorer(image, minConfidence);
             }
             catch (Exception ex)
             {
@@ -393,6 +410,29 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 image?.Dispose(); 
             }
         }
+
+        private List<YoloPrediction> RunScorer(SKImage image, float minConfidence)
+        {
+#if LOCALVISION_OPENVINO_PLUGIN
+            if (InferenceLibrary == "OpenVINO")
+            {
+                lock (OpenVinoGpuLock)
+                {
+                    Interlocked.Exchange(ref _openVinoInferenceStarted, Stopwatch.GetTimestamp());
+                    try
+                    {
+                        return _scorer!.Predict(image, minConfidence: minConfidence);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _openVinoInferenceStarted, 0);
+                    }
+                }
+            }
+#endif
+            return _scorer!.Predict(image, minConfidence: minConfidence);
+        }
+
         public void Dispose()
         {
             _scorer?.Dispose();

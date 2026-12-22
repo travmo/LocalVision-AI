@@ -52,6 +52,8 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             Environment.GetEnvironmentVariable(Constants.OpenVinoWarmupVariable) == "true";
         private readonly IHostApplicationLifetime _startupLifetime;
         private Dictionary<string, string>? _warmedModelPaths;
+        private Timer? _openVinoWatchdog;
+        private long _lastMemoryReport;
 #endif
         
         private long _numItemsFound;
@@ -100,7 +102,10 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 #if LOCALVISION_OPENVINO_PLUGIN
             Console.WriteLine("ObjectDetection (.NET) built with the OpenVINO plugin");
             if (_requireOpenVinoWarmup)
+            {
                 WarmUpOpenVinoModels();
+                StartOpenVinoWatchdog();
+            }
 #elif CPU
             Console.WriteLine("ObjectDetection (.NET) built for CPU");
 #elif CUDA
@@ -152,6 +157,84 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             _startupLifetime.ApplicationStopping.ThrowIfCancellationRequested();
             _warmedModelPaths = paths;
             Console.WriteLine(Constants.OpenVinoWarmupComplete);
+        }
+
+        /// <summary>
+        /// Watches for the two ways the GPU worker has failed in use: one inference that never
+        /// returns, and memory that grows until the container's limit kills the worker. Either way
+        /// the worker exits straight away with its own exit code, and the server starts a new one.
+        /// </summary>
+        private void StartOpenVinoWatchdog()
+        {
+            var stallLimit = TimeSpan.FromSeconds(WorkerGuard.ReadSetting(
+                Environment.GetEnvironmentVariable("CPAI_OPENVINO_STALL_SECONDS"), 30, 5, 600));
+            int memoryPercent = WorkerGuard.ReadSetting(
+                Environment.GetEnvironmentVariable("CPAI_OPENVINO_MEMORY_PERCENT"), 80, 0, 99);
+            long? limit  = WorkerGuard.ReadCgroupMemoryLimit();
+            long? budget = WorkerGuard.MemoryBudget(limit, memoryPercent);
+
+            Console.WriteLine($"OpenVINO watchdog: restart after a {stallLimit.TotalSeconds:0} s stall"
+                + (budget is null
+                    ? "; no container memory limit found, so memory isn't checked."
+                    : $" or at {budget.Value / (1024 * 1024)} MiB ({memoryPercent}% of the {limit!.Value / (1024 * 1024)} MiB limit)."));
+
+            _lastMemoryReport = Stopwatch.GetTimestamp();
+            _openVinoWatchdog = new Timer(_ => CheckOpenVinoWorker(stallLimit, budget), null,
+                                          TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        }
+
+        private void CheckOpenVinoWorker(TimeSpan stallLimit, long? budget)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (WorkerGuard.IsStalled(ObjectDetector.OpenVinoInferenceStartedTimestamp, now,
+                                      Stopwatch.Frequency, stallLimit))
+            {
+                ExitNow(Constants.ExitStalled,
+                        $"OpenVINO watchdog: an inference has run for more than {stallLimit.TotalSeconds:0} s. Restarting the worker.");
+            }
+
+            long resident;
+            using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                resident = self.WorkingSet64;
+
+            if (WorkerGuard.IsOverMemoryBudget(resident, budget))
+            {
+                ExitNow(Constants.ExitMemory,
+                        $"OpenVINO watchdog: worker memory is {resident / (1024 * 1024)} MiB, at or over its {budget!.Value / (1024 * 1024)} MiB budget. Restarting the worker.");
+            }
+
+            // A line every 15 minutes shows whether memory climbs steadily or holds level.
+            if ((now - _lastMemoryReport) / (double)Stopwatch.Frequency >= 15 * 60)
+            {
+                _lastMemoryReport = now;
+                Console.WriteLine($"OpenVINO worker memory: {resident / (1024 * 1024)} MiB");
+            }
+        }
+
+        private static void ExitNow(int exitCode, string message)
+        {
+            // The stuck thread holds a lock inside the GPU driver, so an orderly shutdown could
+            // wait forever. Write the reason and leave at once.
+            try
+            {
+                Console.WriteLine(message);
+                Console.Out.Flush();
+            }
+            finally
+            {
+                SysExit(exitCode);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+        private static extern void SysExit(int status);
+
+        /// <inheritdoc />
+        public override void Dispose()
+        {
+            _openVinoWatchdog?.Dispose();
+            base.Dispose();
+            GC.SuppressFinalize(this);
         }
 #endif
 

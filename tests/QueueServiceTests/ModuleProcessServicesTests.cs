@@ -48,6 +48,25 @@ namespace QueueServiceTests
             }
         }
 
+        [Theory]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Started,  true)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Stopping, false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Starting, false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart, false)]
+        [InlineData(true,  "SomeOtherModule",          ProcessStatusType.Started,  false)]
+        [InlineData(false, "ObjectDetectionYOLOv5Net", ProcessStatusType.Started,  false)]
+        public void OnlyARunningOpenVinoWorkerIsRestartedAfterItExits(bool openVino, string moduleId,
+                                                                      ProcessStatusType statusAtExit,
+                                                                      bool expected)
+        {
+            var service = new ModuleProcessServices(Options.Create(new VersionConfig()),
+                Options.Create(new ServerOptions { RequireOpenVinoWarmup = openVino }), null!,
+                NullLogger<ModuleProcessServices>.Instance, null!, null!, null!);
+            var method = typeof(ModuleProcessServices).GetMethod("ShouldRestartAfterExit",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.Equal(expected, (bool)method.Invoke(service, new object[] { moduleId, statusAtExit })!);
+        }
+
         [Fact]
         public async Task StopOfUnregisteredModuleIsIdempotent()
         {

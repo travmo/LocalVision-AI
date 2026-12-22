@@ -85,7 +85,9 @@ RUN apt-get update \
     && rm -r /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin \
     && sed -i -e 's/"InstallGPU": false/"InstallGPU": true/' \
               -e 's/"EnableGPU": false/"EnableGPU": true/' \
-       /app/preinstalled-modules/ObjectDetectionYOLOv5Net/modulesettings.docker.json
+              -e 's/"Parallelism": 2/"Parallelism": 1/' \
+       /app/preinstalled-modules/ObjectDetectionYOLOv5Net/modulesettings.docker.json \
+    && grep -q '"Parallelism": 1' /app/preinstalled-modules/ObjectDetectionYOLOv5Net/modulesettings.docker.json
 COPY --from=openvino-build /out/openvino-module/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
 COPY --from=openvino-native /out/lib/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
 COPY --from=openvino-native /out/notices/ /app/licenses/openvino/
