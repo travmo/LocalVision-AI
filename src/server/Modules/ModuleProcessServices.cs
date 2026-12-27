@@ -566,7 +566,8 @@ namespace CodeProject.AI.Server.Modules
             // A strict OpenVINO worker that fails to warm up (the GPU busy at boot, a slow driver,
             // a crash during warmup) would otherwise leave detection unavailable until someone
             // restarts the container. Keep trying with the same back-off as a crash.
-            if (!started && module is not null && ShouldRecoverFailedStart(module.ModuleId, GetStatusType(module.ModuleId)))
+            if (!started && module?.ModuleId is string moduleId &&
+                ShouldRecoverFailedStart(moduleId, GetStatusType(moduleId)))
             {
                 _openVinoModule ??= module;
                 RecordRestartEvent("startup-failed", "the worker did not finish warming its models", null);
