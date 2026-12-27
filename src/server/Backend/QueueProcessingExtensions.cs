@@ -25,6 +25,10 @@ namespace CodeProject.AI.Server.Backend
             services.AddSingleton<ResourceTelemetry>();
             services.AddHostedService<ResourceTelemetry>(provider => provider.GetRequiredService<ResourceTelemetry>());
             services.AddSingleton<TelemetryHistoryReader>();
+            services.AddSingleton<MemoryPressureMonitor>();
+            services.AddHostedService<MemoryPressureMonitor>(provider => provider.GetRequiredService<MemoryPressureMonitor>());
+            services.AddSingleton(provider => new AdmissionLimiter(
+                provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<QueueProcessingOptions>>().Value.MaxPendingRequests));
             services.AddSingleton<QueueServices>();
             services.AddSingleton<CommandDispatcher>();
             services.AddSingleton<BackendRouteMap>();

@@ -89,5 +89,14 @@
 
         /// <summary>Worker exit code used when the worker's memory reached its budget.</summary>
         public const int ExitMemory = 76;
+
+        /// <summary>Worker exit code used when the whole container's memory stayed critical.</summary>
+        public const int ExitContainerMemory = 77;
+
+        /// <summary>Comma-separated custom model names the OpenVINO worker must warm before it is ready.</summary>
+        public const string OpenVinoModelsVariable = "CPAI_OPENVINO_MODELS";
+
+        /// <summary>Minutes between routine memory reports from the OpenVINO worker.</summary>
+        public const string MemoryReportMinutesVariable = "CPAI_MEMORY_REPORT_MINUTES";
     };
 }

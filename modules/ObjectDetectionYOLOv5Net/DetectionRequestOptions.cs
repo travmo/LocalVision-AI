@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -82,6 +83,50 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                                         .Take(2)
                                         .ToArray();
             return matches.Length == 1 ? matches[0] : null;
+        }
+
+        /// <summary>
+        /// Parses a comma or semicolon separated list of custom model names, such as
+        /// "IPcam-combined,delivery". Names are trimmed and de-duplicated ignoring case. Returns
+        /// null when the value is empty, or when any name is invalid, so a typo falls back to the
+        /// defaults instead of silently dropping a model.
+        /// </summary>
+        public static IReadOnlyList<string>? ParseModelList(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+
+            var names = new List<string>();
+            var seen  = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string part in value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string name = part.Trim();
+                if (name.Length == 0)
+                    continue;
+                if (!IsValidModelName(name))
+                    return null;
+                if (seen.Add(name))
+                    names.Add(name);
+            }
+
+            return names.Count == 0 ? null : names;
+        }
+
+        /// <summary>The custom models the OpenVINO worker warms when none are configured.</summary>
+        public static readonly IReadOnlyList<string> DefaultOpenVinoModels =
+            new[] { "IPcam-general", "IPcam-dark", "IPcam-combined", "delivery" };
+
+        /// <summary>
+        /// The warmed model that standard detection uses when no standard YOLOv5 model is
+        /// installed: IPcam-general if it was warmed, otherwise the first warmed model.
+        /// </summary>
+        public static string? StandardFallbackModel(IReadOnlyList<string> warmedModels)
+        {
+            foreach (string name in warmedModels)
+                if (name.Equals("IPcam-general", StringComparison.OrdinalIgnoreCase))
+                    return name;
+
+            return warmedModels.Count > 0 ? warmedModels[0] : null;
         }
 
         /// <summary>

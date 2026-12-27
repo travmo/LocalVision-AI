@@ -1,6 +1,10 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime;
+using System.Text.RegularExpressions;
 
 using CodeProject.AI.SDK.Common;
 
@@ -105,6 +109,65 @@ namespace CodeProject.AI.SDK.Utils
             => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
                && parsed >= min && parsed <= max ? parsed : fallback;
 
+        /// <summary>Prefix for environment variables that set .NET GC options for module workers only.</summary>
+        public const string WorkerGcPrefix = "CPAI_WORKER_";
+
+        private static readonly Regex WorkerGcVariable =
+            new("^CPAI_WORKER_DOTNET_(GC[A-Za-z0-9_]+)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Maps <c>CPAI_WORKER_DOTNET_GC*</c> variables to the <c>DOTNET_GC*</c> variables a worker
+        /// should start with, so GC settings can be benchmarked on workers without changing the
+        /// server. Only GC settings pass through, keeping the setting's own spelling (for example
+        /// <c>CPAI_WORKER_DOTNET_gcServer=0</c> gives the worker <c>DOTNET_gcServer=0</c>).
+        /// Empty values are ignored.
+        /// </summary>
+        public static IReadOnlyList<KeyValuePair<string, string>> WorkerGcOverrides(IDictionary environment)
+        {
+            var overrides = new List<KeyValuePair<string, string>>();
+            foreach (DictionaryEntry entry in environment)
+            {
+                if (entry.Key is not string key || entry.Value is not string value || value.Trim().Length == 0)
+                    continue;
+
+                Match match = WorkerGcVariable.Match(key);
+                if (match.Success)
+                    overrides.Add(new KeyValuePair<string, string>("DOTNET_" + match.Groups[1].Value, value.Trim()));
+            }
+
+            overrides.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            return overrides;
+        }
+
+        /// <summary>
+        /// The garbage collector settings this process is actually running with, as the runtime
+        /// reports them (so environment variables and runtimeconfig.json are both reflected).
+        /// </summary>
+        public static string DescribeGc()
+        {
+            var parts = new List<string> { GCSettings.IsServerGC ? "server GC" : "workstation GC",
+                                           $"{GCSettings.LatencyMode} latency" };
+            foreach (var setting in GC.GetConfigurationVariables())
+            {
+                if (IsReportedGcSetting(setting.Key))
+                    parts.Add($"{setting.Key}={Convert.ToString(setting.Value, CultureInfo.InvariantCulture)}");
+            }
+
+            return string.Join(", ", parts);
+        }
+
+        private static readonly string[] ReportedGcSettings =
+            { "Concurrent", "Conserve", "HardLimit", "HeapCount", "DynamicAdaptation", "RegionSize" };
+
+        /// <summary>True for GC configuration names worth showing in a memory report.</summary>
+        public static bool IsReportedGcSetting(string name)
+        {
+            foreach (string fragment in ReportedGcSettings)
+                if (name.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
         /// <summary>A short explanation of a worker exit code, for the server log.</summary>
         public static string DescribeExitCode(int? exitCode) => exitCode switch
         {
@@ -113,6 +176,7 @@ namespace CodeProject.AI.SDK.Utils
             137 or -9               => $"exit code {exitCode}: killed, usually because the container ran out of memory",
             Constants.ExitStalled   => $"exit code {exitCode}: an inference stalled, so the worker restarted itself",
             Constants.ExitMemory    => $"exit code {exitCode}: memory reached its limit, so the worker restarted itself",
+            Constants.ExitContainerMemory => $"exit code {exitCode}: container memory stayed critical, so the worker restarted itself",
             _ when exitCode > 128   => $"exit code {exitCode}: stopped by signal {exitCode - 128}",
             _                       => $"exit code {exitCode}",
         };

@@ -175,5 +175,38 @@ namespace CodeProject.AI.SDK.Tests
                 Directory.Delete(root, recursive: true);
             }
         }
+
+        [Fact]
+        public void ModelListParsesTrimsAndDeduplicates()
+        {
+            Assert.Equal(new[] { "IPcam-combined", "delivery" },
+                         DetectionRequestOptions.ParseModelList(" IPcam-combined , delivery;ipcam-COMBINED,, "));
+            Assert.Equal(new[] { "IPcam-combined" }, DetectionRequestOptions.ParseModelList("IPcam-combined"));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("  ")]
+        [InlineData(" , ; ")]
+        [InlineData("IPcam-combined,../etc/model")]   // one bad name rejects the list
+        [InlineData("IPcam combined")]
+        public void InvalidOrEmptyModelListsFallBackToDefaults(string? value)
+            => Assert.Null(DetectionRequestOptions.ParseModelList(value));
+
+        [Fact]
+        public void DefaultOpenVinoModelsAreUnchanged()
+            => Assert.Equal(new[] { "IPcam-general", "IPcam-dark", "IPcam-combined", "delivery" },
+                            DetectionRequestOptions.DefaultOpenVinoModels);
+
+        [Fact]
+        public void StandardDetectionPrefersIPcamGeneral()
+        {
+            Assert.Equal("ipcam-general",
+                         DetectionRequestOptions.StandardFallbackModel(new[] { "delivery", "ipcam-general" }));
+            Assert.Equal("IPcam-combined",
+                         DetectionRequestOptions.StandardFallbackModel(new[] { "IPcam-combined", "delivery" }));
+            Assert.Null(DetectionRequestOptions.StandardFallbackModel(System.Array.Empty<string>()));
+        }
     }
 }

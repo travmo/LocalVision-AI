@@ -91,7 +91,8 @@ RUN apt-get update \
 COPY --from=openvino-build /out/openvino-module/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
 COPY --from=openvino-native /out/lib/ /app/preinstalled-modules/ObjectDetectionYOLOv5Net/bin/
 COPY --from=openvino-native /out/notices/ /app/licenses/openvino/
-ENV ServerOptions__RequireOpenVinoWarmup=true
+ENV ServerOptions__RequireOpenVinoWarmup=true \
+    QueueProcessingOptions__MaxPendingRequests=16
 HEALTHCHECK --interval=5s --timeout=3s --start-period=90s CMD curl -fsS http://127.0.0.1:32168/v1/vision/ready || exit 1
 
 # Keep existing builds on the CPU target unless OpenVINO is requested explicitly.

@@ -62,6 +62,26 @@ jobs:
           code="$(curl -sS --output detection.json --write-out '%{http_code}' -X POST http://127.0.0.1:32168/v1/vision/detection)"
           test "$code" = 503
           jq -e '.ready == false and .success == false' detection.json
+          # Without a GPU or models warmup fails. The server must keep retrying rather than
+          # leave detection down until someone restarts the container.
+          found=0
+          for attempt in $(seq 1 90); do
+            if docker logs localvision-openvino-ci 2>&1 | grep -q "Restarting ObjectDetectionYOLOv5Net in"; then
+              found=1
+              break
+            fi
+            sleep 1
+          done
+          test "$found" = 1
+          echo "Startup recovery was scheduled after the failed warmup."
+          code="$(curl -sS --output readiness.json --write-out '%{http_code}' http://127.0.0.1:32168/v1/vision/ready)"
+          test "$code" = 503
+          # Recovery must not fight a container stop.
+          stop_started=$(date +%s)
+          docker stop --time 30 localvision-openvino-ci
+          elapsed=$(( $(date +%s) - stop_started ))
+          echo "Container stop took ${elapsed} s"
+          test "$elapsed" -lt 20
       - name: Collect container logs
         if: always()
         run: docker logs localvision-openvino-ci || true
