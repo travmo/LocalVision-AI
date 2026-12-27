@@ -592,6 +592,12 @@ namespace CodeProject.AI.Server.Modules
                 return status.Status;
         }
 
+        /// <summary>
+        /// Raised for each OpenVINO exit, startup failure and restart: kind ("exited",
+        /// "startup-failed", "restarted"), detail, exit code and how long the worker ran.
+        /// </summary>
+        public event Action<string, string, int?, TimeSpan?>? OpenVinoEventRecorded;
+
         /// <summary>The OpenVINO worker's recent exits and restarts, newest last.</summary>
         public IReadOnlyList<OpenVinoRestartEvent> OpenVinoRestartHistory()
         {
@@ -599,7 +605,7 @@ namespace CodeProject.AI.Server.Modules
                 return _restartHistory.ToArray();
         }
 
-        private void RecordRestartEvent(string kind, string detail, TimeSpan? ranFor)
+        private void RecordRestartEvent(string kind, string detail, TimeSpan? ranFor, int? exitCode = null)
         {
             lock (_restartHistoryLock)
             {
@@ -607,6 +613,15 @@ namespace CodeProject.AI.Server.Modules
                                                                  ranFor is TimeSpan r ? Math.Round(r.TotalSeconds, 1) : null));
                 while (_restartHistory.Count > RestartHistoryLength)
                     _restartHistory.Dequeue();
+            }
+
+            try
+            {
+                OpenVinoEventRecorded?.Invoke(kind, detail, exitCode, ranFor);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unable to record a stability event");
             }
         }
 
@@ -1121,8 +1136,11 @@ namespace CodeProject.AI.Server.Modules
                                            processStatus.Status == ProcessStatusType.FailedStart
                         ? ProcessStatusType.FailedStart : ProcessStatusType.Stopped;
                     _logger.LogInformation($"** Module {moduleId} has shutdown ({WorkerGuard.DescribeExitCode(TryGetExitCode(process))})");
-                    if (RequiresOpenVinoWarmup(moduleId))
-                        RecordRestartEvent("exited", WorkerGuard.DescribeExitCode(TryGetExitCode(process)), ranFor);
+                    // Only unexpected exits count; a requested stop or a warmup failure (recorded
+                    // as startup-failed) is not a crash.
+                    if (RequiresOpenVinoWarmup(moduleId) && restart)
+                        RecordRestartEvent("exited", WorkerGuard.DescribeExitCode(TryGetExitCode(process)), ranFor,
+                                           TryGetExitCode(process));
                 }
             }
 

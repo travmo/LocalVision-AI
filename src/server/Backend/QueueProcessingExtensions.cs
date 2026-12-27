@@ -27,6 +27,10 @@ namespace CodeProject.AI.Server.Backend
             services.AddSingleton<TelemetryHistoryReader>();
             services.AddSingleton<MemoryPressureMonitor>();
             services.AddHostedService<MemoryPressureMonitor>(provider => provider.GetRequiredService<MemoryPressureMonitor>());
+            services.AddSingleton(provider => new StabilityEventLog(
+                provider.GetRequiredService<IConfiguration>()["ApplicationDataDir"]));
+            services.AddSingleton<StabilityReportReader>();
+            services.AddHostedService<StabilityEventRecorder>();
             services.AddSingleton(provider => new AdmissionLimiter(
                 provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<QueueProcessingOptions>>().Value.MaxPendingRequests));
             services.AddSingleton<QueueServices>();

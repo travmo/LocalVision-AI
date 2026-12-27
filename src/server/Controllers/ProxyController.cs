@@ -68,6 +68,7 @@ namespace CodeProject.AI.Server.Controllers
         private readonly ModuleProcessServices _moduleProcessService;
         private readonly AdmissionLimiter _admission;
         private readonly MemoryPressureMonitor _memoryMonitor;
+        private readonly StabilityEventLog _stabilityEvents;
 
         private bool   _verbose = false;
 
@@ -85,6 +86,7 @@ namespace CodeProject.AI.Server.Controllers
         /// <param name="telemetry">The performance telemetry accumulator.</param>
         /// <param name="admission">Caps requests in progress per queue.</param>
         /// <param name="memoryMonitor">Says when container memory is too high to accept work.</param>
+        /// <param name="stabilityEvents">Counts requests turned away for the stability report.</param>
         public ProxyController(CommandDispatcher dispatcher,
                                BackendRouteMap routeMap,
                                IOptions<ModuleCollection> ModuleCollectionOptions,
@@ -94,8 +96,10 @@ namespace CodeProject.AI.Server.Controllers
                                ModuleProcessServices moduleProcessService,
                                PerformanceTelemetry telemetry,
                                AdmissionLimiter admission,
-                               MemoryPressureMonitor memoryMonitor)
+                               MemoryPressureMonitor memoryMonitor,
+                               StabilityEventLog stabilityEvents)
         {
+            _stabilityEvents      = stabilityEvents;
             _admission            = admission;
             _memoryMonitor        = memoryMonitor;
             _dispatcher           = dispatcher;
@@ -242,6 +246,7 @@ namespace CodeProject.AI.Server.Controllers
 
         private IActionResult Overloaded(string error)
         {
+            _stabilityEvents.CountTurnedAway();
             Response.Headers.RetryAfter = "1";
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { success = false, error });
         }

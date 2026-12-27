@@ -76,7 +76,28 @@ When the worker stops while it was serving requests, or fails to warm up at star
 - **Worker log:** every routine memory line starts with `OpenVINO worker memory:` and shows the container's working set, limit, percentage, pressure level and reclaimable cache, plus the worker's resident memory, managed memory, GC heap size, fragmentation and full-collection count. Level changes are logged as `OpenVINO memory pressure: Normal -> High`.
 - **Server log:** level changes are logged as `Container memory High: ...`, with a note when requests are being turned away.
 - **Module status** (shown with the module on the dashboard): `WarmedModels`, `MemoryPressure`, `ContainerWorkingSetMiB`, `ContainerLimitMiB`, `ContainerMemoryPercent`, `WorkerResidentMiB`, `ManagedHeapMiB`, `Gen2Collections` and `GarbageCollector`.
-- **`GET /v1/vision/ready`:** the health check uses only the status code. When ready, the body also carries the latest container memory reading, whether requests are being turned away, the request limit, and the last 20 worker exits and restarts with their exit-code explanations and how long the worker ran.
+- **`GET /v1/vision/ready`:** the health check uses only the status code. When ready, the body also carries the latest container memory reading, whether requests are being turned away, the request limit, and the last 20 unexpected worker exits, warmup failures and restarts, with exit-code explanations and how long the worker ran.
+
+### Stability report
+
+Open `http://<server>:<port>/stability.html` (also linked from the dashboard as **Stability**) for a soak-test view that fills itself in. It is built from data already kept in the data folder (`/etc/codeproject/ai`, your appdata mapping), so it survives container restarts:
+
+- `telemetry-archive-v1/`: one-minute memory and request samples, written every 5 minutes and kept for 30 days. Memory is now the container's working set (usage minus reclaimable cache) where older samples only had usage.
+- `stability-events-v1.jsonl`: server starts, unexpected worker exits with their exit codes, warmup failures, restarts, and memory load shedding. Requests answered 503 are counted per minute. The file is renamed to `.old` past 5 MB, and events older than 30 days are ignored.
+
+The page shows one row per day (average and peak memory, peak percentage of the limit, requests, success rate, average latency, restarts, requests turned away), the events, and how each criterion stands: pass, fail, pending (not enough time yet) or manual (a Plex transcode, which the server can't see).
+
+| Criterion | Passes when |
+| --- | --- |
+| Running time | 7 days since the server last started. A container restart restarts the test. |
+| Worker restarts | No unexpected worker exits. |
+| Out-of-memory kills | No exit code 137. |
+| Memory below the elevated level | Peak working set stays under `CPAI_MEMORY_ELEVATED_PERCENT` (70%). |
+| Memory level | The average over the last 24 hours is within 10% of the second day's (day one includes warm-up). Needs 3 days. |
+| No requests turned away | No 503s from the memory monitor or the request limit. |
+| Success rate | At least 99.9% of inference requests succeed. |
+
+Days follow the container's `TZ` (Unraid passes yours). The same data is at `GET /v1/server/stability`, with `?format=csv` for a spreadsheet, `?days=` (1 to 30) for a different length of test, `?since=` (an ISO time) for a different start, and `?tz=` for another time zone.
 
 ### Garbage collector settings for benchmarking
 

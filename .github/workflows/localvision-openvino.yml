@@ -76,6 +76,15 @@ jobs:
           echo "Startup recovery was scheduled after the failed warmup."
           code="$(curl -sS --output readiness.json --write-out '%{http_code}' http://127.0.0.1:32168/v1/vision/ready)"
           test "$code" = 503
+          # The stability report records the start and the failed warmup, and its page is served.
+          curl -fsS http://127.0.0.1:32168/v1/server/stability > stability.json
+          jq . stability.json
+          jq -e '.verdict == "pending"
+                 and ([.events[].kind] | index("server-started")) != null
+                 and ([.events[].kind] | index("startup-failed")) != null
+                 and (.checks | length) == 8' stability.json
+          curl -fsS http://127.0.0.1:32168/v1/server/stability?format=csv | head -1 | grep -q '^date,average_memory_mib,'
+          curl -fsS http://127.0.0.1:32168/stability.html | grep -q 'LocalVision stability'
           # Recovery must not fight a container stop.
           stop_started=$(date +%s)
           docker stop --time 30 localvision-openvino-ci

@@ -49,6 +49,9 @@ namespace CodeProject.AI.Server.Backend
             _logger    = logger;
         }
 
+        /// <summary>Raised with true when requests start being turned away for memory, false when it stops.</summary>
+        public event Action<bool, string>? SheddingChanged;
+
         /// <summary>True when the monitor runs (the strict OpenVINO build).</summary>
         public bool Enabled { get; }
 
@@ -94,6 +97,12 @@ namespace CodeProject.AI.Server.Backend
                 LogLevel level = decision.Level >= MemoryPressureLevel.High ? LogLevel.Warning : LogLevel.Information;
                 _logger.Log(level, "Container memory {Level}: {Detail}{Shed}", decision.Level, detail,
                             decision.ShedLoad && Protection ? "; turning new inference requests away" : "");
+
+                if (Enabled && Protection && decision.ShedLoad != previous.ShedLoad)
+                {
+                    try { SheddingChanged?.Invoke(decision.ShedLoad, detail); }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Unable to record a stability event"); }
+                }
             }
 
             return decision;

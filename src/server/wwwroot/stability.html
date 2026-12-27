@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LocalVision stability</title>
+    <link rel="icon" type="image/svg+xml" href="assets/localvision-mark.svg">
+    <link rel="stylesheet" href="assets/stability.css?v=1">
+    <script defer src="assets/stability.js?v=1"></script>
+</head>
+<body>
+    <header>
+        <h1>Local<span>Vision</span> stability</h1>
+        <p id="summary">Loading…</p>
+    </header>
+
+    <main>
+        <section aria-labelledby="checks-heading">
+            <h2 id="checks-heading">Criteria</h2>
+            <ul id="checks" class="checks"></ul>
+        </section>
+
+        <section aria-labelledby="days-heading">
+            <h2 id="days-heading">By day</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Date</th>
+                            <th scope="col">Avg MiB</th>
+                            <th scope="col">Peak MiB</th>
+                            <th scope="col">Peak %</th>
+                            <th scope="col">Requests</th>
+                            <th scope="col">Success %</th>
+                            <th scope="col">Avg ms</th>
+                            <th scope="col">Restarts</th>
+                            <th scope="col">Turned away</th>
+                        </tr>
+                    </thead>
+                    <tbody id="days"></tbody>
+                </table>
+            </div>
+            <p class="note">Memory is the container's working set: usage minus cache the kernel can reclaim.</p>
+        </section>
+
+        <section aria-labelledby="events-heading">
+            <h2 id="events-heading">Events</h2>
+            <ul id="events" class="events"></ul>
+        </section>
+
+        <p class="links">
+            <a id="csv" href="v1/server/stability?format=csv">Download CSV</a>
+            <a href="index.html">Dashboard</a>
+        </p>
+    </main>
+</body>
+</html>

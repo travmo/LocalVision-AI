@@ -1,0 +1,31 @@
+/* LocalVision stability page: readable on a phone, dark like the dashboard. */
+:root { color-scheme: dark; --bg:#0f1824; --panel:#142336; --line:#2b3d52; --text:#e8eef4; --muted:#9fb1c2;
+        --accent:#5eead4; --pass:#4ade80; --fail:#f87171; --pending:#fbbf24; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+header { padding:1rem 1rem .75rem; background:var(--panel); border-bottom:1px solid var(--line); }
+h1 { margin:0; font-size:1.35rem; letter-spacing:-.02em; }
+h1 span { color:var(--accent); }
+#summary { margin:.35rem 0 0; color:var(--muted); }
+#summary strong { color:var(--text); }
+main { padding:0 1rem 2rem; max-width:960px; }
+h2 { font-size:1rem; margin:1.4rem 0 .5rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.checks, .events { list-style:none; margin:0; padding:0; }
+.checks li { display:grid; grid-template-columns:5.2rem 1fr; gap:.15rem .75rem; padding:.6rem 0; border-bottom:1px solid var(--line); }
+.checks .label { font-weight:600; }
+.checks .detail { grid-column:2; color:var(--muted); font-size:.9rem; overflow-wrap:anywhere; }
+.badge { grid-row:span 2; align-self:start; text-align:center; padding:.1rem .4rem; border-radius:6px; font-size:.8rem; font-weight:700; text-transform:uppercase; border:1px solid currentColor; }
+.badge.pass { color:var(--pass); } .badge.fail { color:var(--fail); } .badge.pending { color:var(--pending); } .badge.manual { color:var(--muted); }
+.verdict-pass { color:var(--pass); } .verdict-fail { color:var(--fail); } .verdict-pending { color:var(--pending); }
+.table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
+table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+th, td { padding:.45rem .6rem; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
+th:first-child, td:first-child { text-align:left; position:sticky; left:0; background:var(--bg); }
+th { color:var(--muted); font-weight:600; font-size:.8rem; }
+td.bad { color:var(--fail); font-weight:700; }
+.events li { padding:.45rem 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+.events time { color:var(--muted); margin-right:.5rem; }
+.note { color:var(--muted); font-size:.85rem; }
+.links { display:flex; gap:1.25rem; margin-top:1.5rem; }
+a { color:var(--accent); }
+.error { color:var(--fail); }

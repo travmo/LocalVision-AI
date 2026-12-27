@@ -113,7 +113,7 @@ namespace QueueServiceTests
             MethodInfo record = typeof(ModuleProcessServices)
                 .GetMethod("RecordRestartEvent", BindingFlags.NonPublic | BindingFlags.Instance)!;
             for (int i = 0; i < 25; i++)
-                record.Invoke(service, new object?[] { "exited", $"exit {i}", TimeSpan.FromSeconds(i) });
+                record.Invoke(service, new object?[] { "exited", $"exit {i}", TimeSpan.FromSeconds(i), 137 });
 
             var history = service.OpenVinoRestartHistory();
             Assert.Equal(20, history.Count);
