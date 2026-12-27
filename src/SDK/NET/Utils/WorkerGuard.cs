@@ -149,8 +149,9 @@ namespace CodeProject.AI.SDK.Utils
                                            $"{GCSettings.LatencyMode} latency" };
             foreach (var setting in GC.GetConfigurationVariables())
             {
-                if (IsReportedGcSetting(setting.Key))
-                    parts.Add($"{setting.Key}={Convert.ToString(setting.Value, CultureInfo.InvariantCulture)}");
+                string value = Convert.ToString(setting.Value, CultureInfo.InvariantCulture) ?? "";
+                if (IsReportedGcSetting(setting.Key, value))
+                    parts.Add($"{setting.Key}={value}");
             }
 
             return string.Join(", ", parts);
@@ -159,9 +160,17 @@ namespace CodeProject.AI.SDK.Utils
         private static readonly string[] ReportedGcSettings =
             { "Concurrent", "Conserve", "HardLimit", "HeapCount", "DynamicAdaptation", "RegionSize" };
 
-        /// <summary>True for GC configuration names worth showing in a memory report.</summary>
-        public static bool IsReportedGcSetting(string name)
+        /// <summary>
+        /// True for GC settings worth showing in a memory report. Unset limits (a value of 0) are
+        /// left out; conserve-memory and dynamic adaptation are always shown.
+        /// </summary>
+        public static bool IsReportedGcSetting(string name, string value = "")
         {
+            bool alwaysShown = name.Contains("Conserve", StringComparison.OrdinalIgnoreCase)
+                               || name.Contains("DynamicAdaptation", StringComparison.OrdinalIgnoreCase);
+            if (!alwaysShown && value == "0")
+                return false;
+
             foreach (string fragment in ReportedGcSettings)
                 if (name.Contains(fragment, StringComparison.OrdinalIgnoreCase))
                     return true;

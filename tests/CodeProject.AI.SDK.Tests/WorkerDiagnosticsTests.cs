@@ -53,6 +53,16 @@ namespace CodeProject.AI.SDK.Tests
         public void ReportsTheGcSettingsThatAffectMemory(string name, bool expected)
             => Assert.Equal(expected, WorkerGuard.IsReportedGcSetting(name));
 
+        [Theory]
+        [InlineData("GCHeapHardLimit", "0", false)]          // unset limit: noise
+        [InlineData("GCHeapHardLimitPercent", "0", false)]
+        [InlineData("GCHeapHardLimit", "2147483648", true)]
+        [InlineData("GCConserveMem", "0", true)]             // always shown
+        [InlineData("GCDynamicAdaptationMode", "0", true)]
+        [InlineData("HeapCount", "4", true)]
+        public void UnsetLimitsAreLeftOutOfTheReport(string name, string value, bool expected)
+            => Assert.Equal(expected, WorkerGuard.IsReportedGcSetting(name, value));
+
         [Fact]
         public void ContainerMemoryExitHasItsOwnExplanation()
         {
