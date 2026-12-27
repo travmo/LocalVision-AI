@@ -68,6 +68,7 @@ jobs:
       - name: Validate dashboard JavaScript and behavior
         run: |
           node --check src/server/wwwroot/assets/telemetry.js
+          node --check src/server/wwwroot/assets/stability.js
           node --check src/server/wwwroot/assets/explorer.js
           node --test tests/QueueServiceTests/telemetry-dashboard.test.cjs
           node --check src/server/wwwroot/assets/dashboard.js

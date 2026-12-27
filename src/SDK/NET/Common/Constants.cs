@@ -77,5 +77,26 @@
         /// The name of the file that stores the list of known modules
         /// </summary>
         public const string ModulesListingFilename   = "modules.json";
+
+        /// <summary>Worker environment variable enabling required OpenVINO startup warmup.</summary>
+        public const string OpenVinoWarmupVariable = "CPAI_OPENVINO_WARMUP";
+
+        /// <summary>Signal emitted by the worker after its required OpenVINO inferences succeed.</summary>
+        public const string OpenVinoWarmupComplete = "LocalVision OpenVINO startup warmup complete.";
+
+        /// <summary>Worker exit code used when one inference ran past the stall limit.</summary>
+        public const int ExitStalled = 75;
+
+        /// <summary>Worker exit code used when the worker's memory reached its budget.</summary>
+        public const int ExitMemory = 76;
+
+        /// <summary>Worker exit code used when the whole container's memory stayed critical.</summary>
+        public const int ExitContainerMemory = 77;
+
+        /// <summary>Comma-separated custom model names the OpenVINO worker must warm before it is ready.</summary>
+        public const string OpenVinoModelsVariable = "CPAI_OPENVINO_MODELS";
+
+        /// <summary>Minutes between routine memory reports from the OpenVINO worker.</summary>
+        public const string MemoryReportMinutesVariable = "CPAI_MEMORY_REPORT_MINUTES";
     };
 }

@@ -17,6 +17,9 @@ using CodeProject.AI.SDK.Client;
 using CodeProject.AI.SDK.Common;
 using CodeProject.AI.SDK.Utils;
 
+#if LOCALVISION_OPENVINO_PLUGIN
+using SkiaSharp;
+#endif
 using Yolov5Net.Scorer;
 
 #pragma warning disable CS0162 // unreachable code
@@ -41,6 +44,26 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         private readonly string _mode;
         private readonly string _modelDir;
         private readonly string _customDir;
+#if LOCALVISION_OPENVINO_PLUGIN
+        // Restarting the worker only helps when it holds a real share of the container's memory.
+        private const double MinWorkerShareForRecovery = 0.25;
+
+        private readonly bool _requireOpenVinoWarmup =
+            Environment.GetEnvironmentVariable(Constants.OpenVinoWarmupVariable) == "true";
+        private readonly IHostApplicationLifetime _startupLifetime;
+        private Dictionary<string, string>? _warmedModelPaths;
+        private IReadOnlyList<string> _warmedModelNames = Array.Empty<string>();
+        private Timer? _openVinoWatchdog;
+        private int _watchdogBusy;
+        private MemoryPressureTracker? _memoryTracker;
+        private bool _memoryProtection;
+        private long? _workerBudget;
+        private TimeSpan _memoryReportInterval;
+        private long _lastRoutineReport;
+        private long _lastDetailedReport;
+        private MemoryPressureLevel _lastReportedLevel = MemoryPressureLevel.Unknown;
+        private volatile WorkerMemoryReport? _lastMemory;
+#endif
         
         private long _numItemsFound;
         private readonly Dictionary<string, long> _histogram = new Dictionary<string, long>();
@@ -68,6 +91,11 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             _modelDir  = Text.FixSlashes(DetectionRequestOptions.WithTrailingSeparator(_modelDir));
             _customDir = Text.FixSlashes(DetectionRequestOptions.WithTrailingSeparator(_customDir));
 
+#if LOCALVISION_OPENVINO_PLUGIN
+            _startupLifetime = hostApplicationLifetime;
+            if (_requireOpenVinoWarmup)
+                return;
+#endif
             // Determine the GPU Hardware/ExecutionProvider
             var modelPath = GetStandardModelPath();
             using var detector = GetDetector(modelPath, addToCache: false);
@@ -80,7 +108,14 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             //                  "Object Detection module using the 'vision/detection' route and " +
             //                  "'objectdetection_queue' queue (eg. ObjectDetectionYOLOv5-6.2). " +
             //                  "There will be conflicts");
-#if CPU
+#if LOCALVISION_OPENVINO_PLUGIN
+            Console.WriteLine("ObjectDetection (.NET) built with the OpenVINO plugin");
+            if (_requireOpenVinoWarmup)
+            {
+                WarmUpOpenVinoModels();
+                StartOpenVinoWatchdog();
+            }
+#elif CPU
             Console.WriteLine("ObjectDetection (.NET) built for CPU");
 #elif CUDA
             Console.WriteLine("ObjectDetection (.NET) built for CUDA");
@@ -91,6 +126,215 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 #endif
             base.Initialize();
         }
+
+#if LOCALVISION_OPENVINO_PLUGIN
+        private void WarmUpOpenVinoModels()
+        {
+            var files = Directory.EnumerateFiles(_customDir)
+                .Where(path => Path.GetExtension(path).EqualsIgnoreCase(".onnx"))
+                .ToLookup(path => Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase);
+            string? configured = Environment.GetEnvironmentVariable(Constants.OpenVinoModelsVariable);
+            IReadOnlyList<string>? parsed = DetectionRequestOptions.ParseModelList(configured);
+            IReadOnlyList<string> required = parsed ?? DetectionRequestOptions.DefaultOpenVinoModels;
+            if (parsed is null && !string.IsNullOrWhiteSpace(configured))
+                Console.WriteLine($"{Constants.OpenVinoModelsVariable} is not a valid list of model names; warming the default models.");
+            Console.WriteLine($"OpenVINO models to warm: {string.Join(", ", required)}");
+
+            var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in required)
+            {
+                string[] matches = files[name].ToArray();
+                if (matches.Length != 1)
+                    throw new InvalidOperationException($"OpenVINO warmup requires exactly one {name}.onnx model.");
+                paths.Add(name, matches[0]);
+            }
+
+            using var bitmap = new SKBitmap(640, 640);
+            bitmap.Erase(SKColors.Black);
+            using var image = SKImage.FromBitmap(bitmap);
+            foreach (var model in paths)
+            {
+                _startupLifetime.ApplicationStopping.ThrowIfCancellationRequested();
+                var timer = Stopwatch.StartNew();
+                ObjectDetector detector = GetDetector(model.Value);
+                if (!detector.IsLoaded)
+                {
+                    detector.Dispose();
+                    throw new InvalidOperationException($"OpenVINO could not load {model.Key}: {detector.LoadError}");
+                }
+                if (detector.InferenceDevice != "GPU" || detector.InferenceLibrary != "OpenVINO"
+                    || detector.Predict(image) is null)
+                    throw new InvalidOperationException($"OpenVINO GPU warmup failed for {model.Key}.");
+
+                UpdateGpuInfo(detector);
+                Console.WriteLine($"OpenVINO GPU warmed {model.Key} in {timer.ElapsedMilliseconds} ms.");
+            }
+
+            _startupLifetime.ApplicationStopping.ThrowIfCancellationRequested();
+            _warmedModelPaths = paths;
+            _warmedModelNames = required;
+            Console.WriteLine(Constants.OpenVinoWarmupComplete);
+        }
+
+        /// <summary>
+        /// Watches for the ways the GPU worker has failed in use: one inference that never
+        /// returns, and memory that grows until the container's limit kills it. Memory is judged
+        /// for the whole container, because the server shares the limit and GPU driver memory
+        /// doesn't show up in the worker's own figures. A restart is the last step: the server
+        /// turns new requests away first (see MemoryPressureMonitor), and the worker exits only
+        /// when pressure stays critical or reaches an emergency.
+        /// </summary>
+        private void StartOpenVinoWatchdog()
+        {
+            var stallLimit = TimeSpan.FromSeconds(WorkerGuard.ReadSetting(
+                Environment.GetEnvironmentVariable("CPAI_OPENVINO_STALL_SECONDS"), 30, 5, 600));
+            // The worker-only budget is superseded by container-wide protection, which sheds load
+            // before it restarts anything. It stays available, off by default, for comparison.
+            int memoryPercent = WorkerGuard.ReadSetting(
+                Environment.GetEnvironmentVariable("CPAI_OPENVINO_MEMORY_PERCENT"), 0, 0, 99);
+            long? limit = WorkerGuard.ReadCgroupMemoryLimit();
+            _workerBudget = WorkerGuard.MemoryBudget(limit, memoryPercent);
+
+            _memoryTracker  = new MemoryPressureTracker(
+                MemoryPressureThresholds.FromEnvironment(Environment.GetEnvironmentVariable));
+            _memoryProtection = MemoryPressureThresholds.IsProtectionEnabled(Environment.GetEnvironmentVariable);
+            _memoryReportInterval = TimeSpan.FromMinutes(WorkerGuard.ReadSetting(
+                Environment.GetEnvironmentVariable(Constants.MemoryReportMinutesVariable), 15, 1, 1440));
+
+            MemoryPressureThresholds t = _memoryTracker.Thresholds;
+            Console.WriteLine($"OpenVINO watchdog: restart after a {stallLimit.TotalSeconds:0} s stall"
+                + (_workerBudget is null ? "" : $", or if the worker alone reaches {_workerBudget.Value / (1024 * 1024)} MiB"));
+            Console.WriteLine(limit is null
+                ? "Container memory: no limit found, so memory pressure isn't judged."
+                : $"Container memory: limit {limit.Value / (1024 * 1024)} MiB; diagnostics at {t.ElevatedPercent}%, "
+                + $"turn requests away at {t.HighPercent}%, restart the worker at {t.CriticalPercent}% "
+                + $"(each after {t.SustainSeconds} s), emergency restart at {t.EmergencyPercent}%"
+                + (_memoryProtection ? "." : $". Protection is off ({MemoryPressureThresholds.ProtectionVariable}), so only diagnostics run."));
+            Console.WriteLine($"Worker {WorkerGuard.DescribeGc()}");
+
+            _lastRoutineReport = Stopwatch.GetTimestamp();
+            _openVinoWatchdog = new Timer(_ => CheckOpenVinoWorker(stallLimit), null,
+                                          TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        }
+
+        private void CheckOpenVinoWorker(TimeSpan stallLimit)
+        {
+            // Timer callbacks can overlap if one runs long; one check at a time is enough.
+            if (Interlocked.Exchange(ref _watchdogBusy, 1) == 1)
+                return;
+
+            try
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (WorkerGuard.IsStalled(ObjectDetector.OpenVinoInferenceStartedTimestamp, now,
+                                          Stopwatch.Frequency, stallLimit))
+                {
+                    ExitNow(Constants.ExitStalled,
+                            $"OpenVINO watchdog: an inference has run for more than {stallLimit.TotalSeconds:0} s. Restarting the worker.");
+                }
+
+                WorkerMemoryReport report = SampleMemory(now);
+                _lastMemory = report;
+                LogMemory(report, now);
+
+                if (WorkerGuard.IsOverMemoryBudget(report.WorkerResidentBytes, _workerBudget))
+                {
+                    ExitNow(Constants.ExitMemory,
+                            $"OpenVINO watchdog: worker memory is {report.WorkerResidentBytes / (1024 * 1024)} MiB, at or over its {_workerBudget!.Value / (1024 * 1024)} MiB budget. Restarting the worker. {report.Format()}");
+                }
+
+                if (_memoryProtection && report.Decision.Recover)
+                {
+                    long workingSet = report.Container?.WorkingSetBytes ?? 0;
+                    bool workerMatters = report.WorkerResidentBytes >= workingSet * MinWorkerShareForRecovery;
+                    if (report.Decision.Emergency || workerMatters)
+                    {
+                        ExitNow(Constants.ExitContainerMemory,
+                                $"OpenVINO watchdog: container memory {(report.Decision.Emergency ? "reached an emergency" : "stayed critical")}. Restarting the worker. {report.Format()}");
+                    }
+
+                    if (Stopwatch.GetElapsedTime(_lastDetailedReport, now) >= TimeSpan.FromMinutes(1))
+                    {
+                        _lastDetailedReport = now;
+                        Console.WriteLine("OpenVINO watchdog: container memory is critical, but the worker holds too little of it for a restart to help. "
+                                          + report.Format());
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // The watchdog must keep running; a failed reading is reported and retried.
+                Console.WriteLine($"OpenVINO watchdog check failed: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _watchdogBusy, 0);
+            }
+        }
+
+        private WorkerMemoryReport SampleMemory(long now)
+        {
+            long resident;
+            using (var self = System.Diagnostics.Process.GetCurrentProcess())
+                resident = self.WorkingSet64;
+
+            GCMemoryInfo gc = GC.GetGCMemoryInfo();
+            ContainerMemorySample? container = ContainerMemory.Read();
+            MemoryPressureDecision decision = _memoryTracker!.Update(
+                container?.PercentOfLimit, TimeSpan.FromSeconds(now / (double)Stopwatch.Frequency));
+
+            return new WorkerMemoryReport(container, decision, resident, GC.GetTotalMemory(false),
+                                          gc.HeapSizeBytes, gc.FragmentedBytes, GC.CollectionCount(2));
+        }
+
+        private void LogMemory(WorkerMemoryReport report, long now)
+        {
+            MemoryPressureLevel level = report.Decision.Level;
+            bool changed  = level != _lastReportedLevel;
+            bool detailed = level >= MemoryPressureLevel.Elevated
+                            && Stopwatch.GetElapsedTime(_lastDetailedReport, now) >= TimeSpan.FromMinutes(1);
+            bool routine  = Stopwatch.GetElapsedTime(_lastRoutineReport, now) >= _memoryReportInterval;
+            if (!changed && !detailed && !routine)
+                return;
+
+            if (changed)
+                Console.WriteLine($"OpenVINO memory pressure: {_lastReportedLevel} -> {level}");
+
+            _lastReportedLevel = level;
+            _lastRoutineReport = now;
+            if (level >= MemoryPressureLevel.Elevated)
+                _lastDetailedReport = now;
+
+            // "OpenVINO worker memory:" is kept at the start of the line for existing log searches.
+            Console.WriteLine($"OpenVINO worker memory: {report.WorkerResidentBytes / (1024 * 1024)} MiB. {report.Format()}");
+        }
+
+        private static void ExitNow(int exitCode, string message)
+        {
+            // The stuck thread holds a lock inside the GPU driver, so an orderly shutdown could
+            // wait forever. Write the reason and leave at once.
+            try
+            {
+                Console.WriteLine(message);
+                Console.Out.Flush();
+            }
+            finally
+            {
+                SysExit(exitCode);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+        private static extern void SysExit(int status);
+
+        /// <inheritdoc />
+        public override void Dispose()
+        {
+            _openVinoWatchdog?.Dispose();
+            base.Dispose();
+            GC.SuppressFinalize(this);
+        }
+#endif
 
         /// <summary>
         /// The work happens here.
@@ -146,6 +390,15 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
                 float minConfidence = DetectionRequestOptions.GetMinConfidence(payload);
                 string modelPath    = GetStandardModelPath();
+#if LOCALVISION_OPENVINO_PLUGIN
+                if (_warmedModelPaths is not null && !File.Exists(modelPath))
+                {
+                    string? fallback = DetectionRequestOptions.StandardFallbackModel(_warmedModelNames);
+                    if (fallback is null || !_warmedModelPaths.TryGetValue(fallback, out string? fallbackPath))
+                        return new ModuleErrorResponse("No warmed model is available for standard detection.");
+                    modelPath = fallbackPath;
+                }
+#endif
 
                 response = DoDetection(modelPath, file, minConfidence);
             }
@@ -171,7 +424,17 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 if (!DetectionRequestOptions.IsValidModelName(modelName))
                     return new ModuleErrorResponse("Invalid custom model name.");
 
-                string? modelPath = DetectionRequestOptions.ResolveCustomModelPath(modelDir, modelName);
+                string? modelPath = null;
+#if LOCALVISION_OPENVINO_PLUGIN
+                if (_warmedModelPaths is not null && !_warmedModelPaths.TryGetValue(modelName, out modelPath))
+                {
+                    // Loading an unwarmed model on the GPU mid-traffic costs memory the operator
+                    // chose not to spend; say which setting controls it instead.
+                    return new ModuleErrorResponse(
+                        $"Custom model '{modelName}' is not one of the warmed GPU models ({Constants.OpenVinoModelsVariable}).");
+                }
+#endif
+                modelPath ??= DetectionRequestOptions.ResolveCustomModelPath(modelDir, modelName);
                 if (modelPath is null)
                     return new ModuleErrorResponse($"Custom model '{modelName}' not found.");
 
@@ -199,10 +462,29 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
             lock (_histogramLock)
                 histogram = new Dictionary<string, long>(_histogram);
 
-            return status.Merge(new {
+            status = status.Merge(new {
                 Histogram     = histogram,
                 NumItemsFound = Interlocked.Read(ref _numItemsFound)
             }.ToExpando());
+
+#if LOCALVISION_OPENVINO_PLUGIN
+            if (_warmedModelPaths is not null)
+            {
+                WorkerMemoryReport? memory = _lastMemory;
+                status = status.Merge(new {
+                    WarmedModels           = _warmedModelNames,
+                    MemoryPressure         = memory?.Decision.Level.ToString() ?? MemoryPressureLevel.Unknown.ToString(),
+                    ContainerWorkingSetMiB = memory?.Container is { } c ? c.WorkingSetBytes / (1024 * 1024) : (long?)null,
+                    ContainerLimitMiB      = memory?.Container?.LimitBytes is long l ? l / (1024 * 1024) : (long?)null,
+                    ContainerMemoryPercent = memory?.Container?.PercentOfLimit is double p ? Math.Round(p, 1) : (double?)null,
+                    WorkerResidentMiB      = memory is null ? (long?)null : memory.WorkerResidentBytes / (1024 * 1024),
+                    ManagedHeapMiB         = memory is null ? (long?)null : memory.GcHeapSizeBytes / (1024 * 1024),
+                    Gen2Collections        = memory?.Gen2Collections,
+                    GarbageCollector       = WorkerGuard.DescribeGc()
+                }.ToExpando());
+            }
+#endif
+            return status;
         }            
 
         /// <summary>
@@ -333,7 +615,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                                         Y_max      = (int)(x!.Rectangle.Bottom)
                                     }).ToArray(),
                 InferenceMs     = inferenceMs,
-                InferenceDevice = InferenceDevice
+                InferenceDevice = detector.InferenceDevice
             };
         }
 

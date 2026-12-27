@@ -14,6 +14,9 @@ namespace CodeProject.AI.Server
         /// </summary>
         public bool? AllowInternetAccess { get; set; }
 
+        /// <summary>Require the OpenVINO object detection worker to warm its models before serving vision requests.</summary>
+        public bool RequireOpenVinoWarmup { get; set; }
+
         /// <summary>
         /// The URL the server uses to check for the latest available server version.
         /// </summary>

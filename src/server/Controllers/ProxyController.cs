@@ -66,6 +66,9 @@ namespace CodeProject.AI.Server.Controllers
         private readonly TriggerTaskRunner _commandRunner;
         private readonly MeshManager _meshManager;
         private readonly ModuleProcessServices _moduleProcessService;
+        private readonly AdmissionLimiter _admission;
+        private readonly MemoryPressureMonitor _memoryMonitor;
+        private readonly StabilityEventLog _stabilityEvents;
 
         private bool   _verbose = false;
 
@@ -81,6 +84,9 @@ namespace CodeProject.AI.Server.Controllers
         /// <param name="meshManager">The mesh manager</param>
         /// <param name="moduleProcessService">The module process service</param>
         /// <param name="telemetry">The performance telemetry accumulator.</param>
+        /// <param name="admission">Caps requests in progress per queue.</param>
+        /// <param name="memoryMonitor">Says when container memory is too high to accept work.</param>
+        /// <param name="stabilityEvents">Counts requests turned away for the stability report.</param>
         public ProxyController(CommandDispatcher dispatcher,
                                BackendRouteMap routeMap,
                                IOptions<ModuleCollection> ModuleCollectionOptions,
@@ -88,8 +94,14 @@ namespace CodeProject.AI.Server.Controllers
                                TriggerTaskRunner commandRunner,
                                MeshManager meshManager,
                                ModuleProcessServices moduleProcessService,
-                               PerformanceTelemetry telemetry)
+                               PerformanceTelemetry telemetry,
+                               AdmissionLimiter admission,
+                               MemoryPressureMonitor memoryMonitor,
+                               StabilityEventLog stabilityEvents)
         {
+            _stabilityEvents      = stabilityEvents;
+            _admission            = admission;
+            _memoryMonitor        = memoryMonitor;
             _dispatcher           = dispatcher;
             _telemetry            = telemetry;
             _routeMap             = routeMap;
@@ -112,6 +124,11 @@ namespace CodeProject.AI.Server.Controllers
         {
             if (_verbose)
                 Debug.WriteLine("TRACE: Received call to " + pathSuffix);
+
+            if (_moduleProcessService.OpenVinoWarmupEnabled &&
+                pathSuffix.StartsWith("vision/", StringComparison.OrdinalIgnoreCase) &&
+                !_moduleProcessService.IsOpenVinoReady())
+                return OpenVinoUnavailable();
 
             // check if this is a forwarded request and if so run locally.
             Microsoft.Extensions.Primitives.StringValues forwardedHeader;
@@ -156,6 +173,10 @@ namespace CodeProject.AI.Server.Controllers
             {
                 return NotFound();
             }
+            else if (response is IActionResult actionResult)
+            {
+                return actionResult;
+            }
             else if (response is string responseString)
             {
                 return new ObjectResult(responseString);
@@ -185,6 +206,51 @@ namespace CodeProject.AI.Server.Controllers
             }
         }
 
+        /// <summary>Indicates whether the GPU detection worker can accept requests.</summary>
+        [HttpGet("vision/ready")]
+        public IActionResult GetVisionReadiness()
+        {
+            Response.Headers.CacheControl = "no-store";
+            if (!_moduleProcessService.OpenVinoWarmupEnabled)
+                return NotFound();
+
+            if (!_moduleProcessService.IsOpenVinoReady())
+                return OpenVinoUnavailable();
+
+            // The health check reads only the status code; the body is for people and dashboards.
+            var (sample, decision, sampledUtc) = _memoryMonitor.Latest;
+            return Ok(new
+            {
+                ready  = true,
+                memory = new
+                {
+                    pressure          = decision.Level.ToString(),
+                    sheddingLoad      = _memoryMonitor.ShouldShedLoad,
+                    workingSetBytes   = sample?.WorkingSetBytes,
+                    limitBytes        = sample?.LimitBytes,
+                    percentOfLimit    = sample?.PercentOfLimit is double p ? Math.Round(p, 1) : (double?)null,
+                    reclaimableBytes  = sample?.InactiveFileBytes,
+                    sampledUtc
+                },
+                admission = new { limit = _admission.Limit },
+                restarts  = _moduleProcessService.OpenVinoRestartHistory()
+            });
+        }
+
+        private IActionResult OpenVinoUnavailable()
+        {
+            Response.Headers.RetryAfter = "1";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { ready = false, success = false, error = "OpenVINO GPU models are not ready." });
+        }
+
+        private IActionResult Overloaded(string error)
+        {
+            _stabilityEvents.CountTurnedAway();
+            Response.Headers.RetryAfter = "1";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { success = false, error });
+        }
+
         private async Task<IActionResult> SendCommandToModuleAsync(string moduleId, string commandId, string command)
         {
             if (string.IsNullOrEmpty(moduleId) || string.IsNullOrEmpty(commandId))
@@ -199,10 +265,14 @@ namespace CodeProject.AI.Server.Controllers
             if (string.IsNullOrEmpty(queue))
                 return BadRequest("Module does not have a queue");
 
+            if (_moduleProcessService.RequiresOpenVinoWarmup(moduleId) && !_moduleProcessService.IsOpenVinoReady())
+                return OpenVinoUnavailable();
+
             var payload = await CreatePayload("",
                 new RouteQueueInfo("", "POST", queue, command));
 
-            var response = await _dispatcher.SendRequestAsync(queue, payload).ConfigureAwait(false);
+            var response = await _dispatcher.SendRequestAsync(queue, payload, HttpContext.RequestAborted)
+                                            .ConfigureAwait(false);
             if (response is null)
             {
                 return NotFound();
@@ -456,11 +526,23 @@ namespace CodeProject.AI.Server.Controllers
         {
             // TODO: We have enough info in the routeInfo object to be able to validate that the
             //       request by checking that all the required values are present. Let's do that.
+            // Both checks run before CreatePayload reads the request body, so a request that is
+            // turned away never loads its image.
+            if (_memoryMonitor.ShouldShedLoad)
+                return Overloaded("The server is low on memory; try again shortly.");
+
+            using IDisposable? admitted = _admission.TryEnter(routeInfo!.QueueName);
+            if (admitted is null)
+                return Overloaded($"Too many requests are waiting for '{routeInfo.QueueName}'; try again shortly.");
+
             RequestPayload payload = await CreatePayload(pathSuffix, routeInfo!);
 
             Stopwatch sw = Stopwatch.StartNew();
 
-            object response = await _dispatcher.SendRequestAsync(routeInfo!.QueueName, payload)
+            // If the caller disconnects, the request is dropped from the queue instead of being
+            // processed for nobody.
+            object response = await _dispatcher.SendRequestAsync(routeInfo!.QueueName, payload,
+                                                                 HttpContext.RequestAborted)
                                                .ConfigureAwait(false);
 
             long analysisRoundTripMs = sw.ElapsedMilliseconds;

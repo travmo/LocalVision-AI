@@ -27,7 +27,8 @@ namespace CodeProject.AI.Server.Backend
         private readonly record struct Sample(DateTime TimestampUtc, double CpuPercent,
             long WorkingSetBytes, long ManagedHeapBytes, double? CgroupCpuPercent,
             long? CgroupMemoryBytes, long? CgroupMemoryLimitBytes, double? CgroupCpuQuotaCores,
-            WorkerResourceSample[] Workers, long? WorkerWorkingSetBytes, double? WorkerCpuPercent);
+            WorkerResourceSample[] Workers, long? WorkerWorkingSetBytes, double? WorkerCpuPercent,
+            long? CgroupWorkingSetBytes);
 
         /// <summary>Initializes the resource sampler.</summary>
         public ResourceTelemetry(ILogger<ResourceTelemetry> logger) => _logger = logger;
@@ -70,10 +71,13 @@ namespace CodeProject.AI.Server.Backend
                         workerMemory += worker.WorkingSetBytes;
                         workerCpu += worker.CpuPercent;
                     }
+                    // Usage minus reclaimable page cache: what docker stats shows, and what the
+                    // memory protection judges. Usage alone overstates memory by the cache.
+                    long? workingSet = CodeProject.AI.SDK.Utils.ContainerMemory.Read()?.WorkingSetBytes;
                     var sample = new Sample(DateTime.UtcNow, cpuPercent,
                         process.WorkingSet64, GC.GetTotalMemory(false), cgroupCpu,
                         cgroup?.MemoryBytes, cgroup?.MemoryLimitBytes, cgroup?.CpuQuotaCores,
-                        workers, workerMemory, workerCpu);
+                        workers, workerMemory, workerCpu, workingSet);
 
                     lock (_gate)
                     {
@@ -115,6 +119,7 @@ namespace CodeProject.AI.Server.Backend
                         workingSetBytes = sample.WorkingSetBytes, managedHeapBytes = sample.ManagedHeapBytes,
                         cgroupCpuPercent = sample.CgroupCpuPercent, cgroupMemoryBytes = sample.CgroupMemoryBytes,
                         cgroupMemoryLimitBytes = sample.CgroupMemoryLimitBytes, cgroupCpuQuotaCores = sample.CgroupCpuQuotaCores,
+                        cgroupWorkingSetBytes = sample.CgroupWorkingSetBytes,
                         workerWorkingSetBytes = sample.WorkerWorkingSetBytes,
                         workerCpuPercent = sample.WorkerCpuPercent,
                         workers = Array.ConvertAll(sample.Workers, worker => new

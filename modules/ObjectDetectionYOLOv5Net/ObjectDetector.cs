@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
@@ -67,6 +69,65 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         /// </summary>
         public string? LoadError { get; private set; }
 
+#if LOCALVISION_OPENVINO_PLUGIN
+        private const string OpenVinoProvider = "OpenVINOExecutionProvider";
+
+        private static readonly Lazy<OrtEpDevice> OpenVinoGpu = new(() =>
+        {
+            OrtEnv env = OrtEnv.Instance();
+            string libraryPath = Path.Combine(AppContext.BaseDirectory,
+                                              "libonnxruntime_providers_openvino_plugin.so");
+            env.RegisterExecutionProviderLibrary(OpenVinoProvider, libraryPath);
+
+            return env.GetEpDevices().FirstOrDefault(device =>
+                device.EpName == OpenVinoProvider &&
+                device.EpMetadata.Entries.TryGetValue("ov_device", out string? name) &&
+                (name == "GPU" || name == "GPU.0"))
+                ?? throw new InvalidOperationException("OpenVINO did not find the Intel GPU.");
+        });
+
+        // The integrated GPU is shared with other work on the host (Plex transcoding, for one).
+        // Submitting one inference at a time keeps the driver's queue short, and lets the worker's
+        // watchdog tell when a single run has stalled.
+        private static readonly object OpenVinoGpuLock = new();
+        private static long _openVinoInferenceStarted;
+
+        /// <summary>
+        /// The Stopwatch timestamp at which the current OpenVINO GPU inference started, or 0 when
+        /// no inference is running.
+        /// </summary>
+        public static long OpenVinoInferenceStartedTimestamp => Interlocked.Read(ref _openVinoInferenceStarted);
+
+        private SessionOptions CreateOpenVinoSessionOptions()
+        {
+            var options = new SessionOptions();
+            try
+            {
+                // Input and output buffers are small and fixed in size. Without the CPU arena,
+                // freed buffers go back to the system instead of growing a cache.
+                options.EnableCpuMemArena = false;
+                options.AppendExecutionProvider(OrtEnv.Instance(), new[] { OpenVinoGpu.Value },
+                    new Dictionary<string, string>
+                    {
+                        ["load_config"] = """
+                            {"GPU":{"INFERENCE_PRECISION_HINT":"f32","PERFORMANCE_HINT":"LATENCY"}}
+                            """
+                    });
+                options.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1");
+            }
+            catch
+            {
+                options.Dispose();
+                throw;
+            }
+
+            InferenceLibrary = "OpenVINO";
+            InferenceDevice = "GPU";
+            CanUseGPU = true;
+            return options;
+        }
+#endif
+
         public ObjectDetector(string modelPath, ILogger<ObjectDetector> logger)
         {
             _logger = logger;
@@ -84,6 +145,13 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                     }
                     catch (Exception ex) // something went wrong, probably the device is too old and no longer supported.
                     {
+#if LOCALVISION_OPENVINO_PLUGIN
+                        if (InferenceLibrary == "OpenVINO")
+                        {
+                            // Strict GPU builds must report a failed session instead of falling back.
+                            throw;
+                        }
+#endif
                         // fall back to CPU only
                         if (InferenceDevice != "CPU")
                         {
@@ -123,6 +191,10 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
         {
             bool enableGPU = (Environment.GetEnvironmentVariable("CPAI_MODULE_ENABLE_GPU") ?? "true").ToLower() == "true";
             _logger.LogDebug($"ObjectDetection (.NET) enableGPU = {enableGPU}");
+#if LOCALVISION_OPENVINO_PLUGIN
+            if (enableGPU)
+                return CreateOpenVinoSessionOptions();
+#endif
 
             var sessionOpts = new SessionOptions();
 //#if !CPU
@@ -286,7 +358,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
             try
             {
-                return _scorer.Predict(image, minConfidence: minConfidence);
+                return RunScorer(image, minConfidence);
             }
             catch (Exception ex)
             {
@@ -325,7 +397,7 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
 
             try
             {
-                return _scorer.Predict(image, minConfidence: minConfidence);
+                return RunScorer(image, minConfidence);
             }
             catch (Exception ex)
             {
@@ -338,6 +410,29 @@ namespace CodeProject.AI.Modules.ObjectDetection.YOLOv5
                 image?.Dispose(); 
             }
         }
+
+        private List<YoloPrediction> RunScorer(SKImage image, float minConfidence)
+        {
+#if LOCALVISION_OPENVINO_PLUGIN
+            if (InferenceLibrary == "OpenVINO")
+            {
+                lock (OpenVinoGpuLock)
+                {
+                    Interlocked.Exchange(ref _openVinoInferenceStarted, Stopwatch.GetTimestamp());
+                    try
+                    {
+                        return _scorer!.Predict(image, minConfidence: minConfidence);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _openVinoInferenceStarted, 0);
+                    }
+                }
+            }
+#endif
+            return _scorer!.Predict(image, minConfidence: minConfidence);
+        }
+
         public void Dispose()
         {
             _scorer?.Dispose();

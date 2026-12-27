@@ -88,6 +88,36 @@ namespace CodeProject.AI.Server.Controllers
             { return StatusCode(503,"Telemetry export incomplete or exceeds limits; try a shorter window."); }
         }
 
+        /// <summary>
+        /// The soak-test report: one row per day and how each stability criterion stands, built
+        /// from the telemetry archive and stability events kept in the data folder. The window
+        /// starts at the last server start unless <paramref name="since"/> is given.
+        /// </summary>
+        [HttpGet("~/v1/server/stability")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public IActionResult Stability([FromServices] StabilityReportReader reader, [FromQuery] DateTime? since = null,
+            [FromQuery] string? tz = null, [FromQuery] int days = 7, [FromQuery] string? format = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (days < 1 || days > 30 || (tz?.Length ?? 0) > 64)
+                return BadRequest("Use days from 1 to 30 and a valid time zone name.");
+
+            try
+            {
+                DateTime? sinceUtc = since is DateTime s ? (s.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(s, DateTimeKind.Utc) : s.ToUniversalTime()) : null;
+                StabilityReportResult report = reader.Build(sinceUtc, tz, days, cancellationToken);
+                if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+                    return File(System.Text.Encoding.UTF8.GetBytes(StabilityReport.ToCsv(report)), "text/csv; charset=utf-8",
+                                "localvision-stability-" + report.GeneratedUtc.ToString("yyyyMMdd-HHmm") + ".csv");
+                return Ok(report);
+            }
+            catch (InvalidOperationException)
+            {
+                return StatusCode(503, "A stability report is already being built; try again shortly.");
+            }
+        }
+
         /// <summary>Returns server-process CPU and memory history.</summary>
         [HttpGet("resources")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

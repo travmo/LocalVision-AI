@@ -115,6 +115,7 @@
         <DefineConstants Condition="'$(GpuType)'=='CUDA'">CUDA</DefineConstants>
         <DefineConstants Condition="'$(GpuType)'=='OpenVINO'">OpenVINO</DefineConstants>
         <DefineConstants Condition="'$(GpuType)'=='DirectML'">DirectML</DefineConstants>
+        <DefineConstants Condition="'$(EnableOpenVinoPlugin)'=='true'">$(DefineConstants);LOCALVISION_OPENVINO_PLUGIN</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>

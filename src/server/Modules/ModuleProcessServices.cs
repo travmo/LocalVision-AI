@@ -36,6 +36,22 @@ namespace CodeProject.AI.Server.Modules
         private readonly ModuleSettings                 _moduleSettings;
         private readonly ModelDownloader                _modelDownloader;
         private readonly BackendRouteMap                _routeMap;
+        private const string OpenVinoModuleId = "ObjectDetectionYOLOv5Net";
+        private Process? _warmedOpenVinoProcess;
+        private ModuleConfig? _openVinoModule;
+        private int _openVinoRestartAttempt;
+        private readonly RestartGate _openVinoRestartGate = new();
+        private volatile bool _hostStopping;
+        private readonly object _restartHistoryLock = new();
+        private readonly Queue<OpenVinoRestartEvent> _restartHistory = new();
+        private const int RestartHistoryLength = 20;
+
+        /// <summary>One entry in the OpenVINO worker's exit and restart history.</summary>
+        /// <param name="TimeUtc">When it happened.</param>
+        /// <param name="Event">"exited", "startup-failed" or "restarted".</param>
+        /// <param name="Detail">The exit code explanation or other detail.</param>
+        /// <param name="RanForSeconds">How long the worker had run, when known.</param>
+        public sealed record OpenVinoRestartEvent(DateTime TimeUtc, string Event, string Detail, double? RanForSeconds);
 
         /// <summary>
         /// Initializes a new instance of the ModuleProcessServices class.
@@ -68,6 +84,27 @@ namespace CodeProject.AI.Server.Modules
         /// Gets the count of processes.
         /// </summary>
         public int Count => _processStatuses.Count;
+
+        internal bool RequiresOpenVinoWarmup(string moduleId)
+            => _serverOptions.RequireOpenVinoWarmup && moduleId.EqualsIgnoreCase(OpenVinoModuleId);
+
+        internal bool OpenVinoWarmupEnabled => _serverOptions.RequireOpenVinoWarmup;
+
+        internal bool IsOpenVinoReady()
+        {
+            if (!TryGetProcessStatus(OpenVinoModuleId, out ProcessStatus? status) || status is null)
+                return false;
+
+            lock (status)
+            {
+                if (status.Status != ProcessStatusType.Started ||
+                    !_runningProcesses.TryGetValue(OpenVinoModuleId, out Process? process) ||
+                    !ReferenceEquals(process, _warmedOpenVinoProcess))
+                    return false;
+
+                return !process.HasExited;
+            }
+        }
 
         /// <summary>Reads bounded resource measurements from registered local module processes.</summary>
         public static IReadOnlyList<WorkerProcessReading> SampleWorkerResources()
@@ -171,7 +208,8 @@ namespace CodeProject.AI.Server.Modules
             if (!TryGetProcessStatus(moduleId, out ProcessStatus? processStatus))
                 return false;
 
-            if (processStatus!.Status != ProcessStatusType.Stopping && processStatus.Status != ProcessStatusType.Started)
+            if (!RequiresOpenVinoWarmup(moduleId) && processStatus!.Status != ProcessStatusType.Stopping
+                && processStatus.Status != ProcessStatusType.Started)
                 processStatus.Status = ProcessStatusType.Started;
 
             processStatus!.Started ??= DateTime.UtcNow;
@@ -288,6 +326,10 @@ namespace CodeProject.AI.Server.Modules
         {
             if (module is null || string.IsNullOrWhiteSpace(module.ModuleId))
                 return false;
+
+            // Once the host is shutting down, recovery must not start workers again.
+            if (hostShutdown)
+                _hostStopping = true;
 
             // If we can't find this module as a running process then let's claim
             // success (It's not running, after all!) and sneak off.
@@ -519,6 +561,72 @@ namespace CodeProject.AI.Server.Modules
         /// <returns>True on success; false otherwise</returns>
         public async Task<bool> StartProcess(ModuleConfig module, string? installSummary)
         {
+            bool started = await StartProcessCore(module, installSummary).ConfigureAwait(false);
+
+            // A strict OpenVINO worker that fails to warm up (the GPU busy at boot, a slow driver,
+            // a crash during warmup) would otherwise leave detection unavailable until someone
+            // restarts the container. Keep trying with the same back-off as a crash.
+            if (!started && module?.ModuleId is string moduleId &&
+                ShouldRecoverFailedStart(moduleId, GetStatusType(moduleId)))
+            {
+                _openVinoModule ??= module;
+                RecordRestartEvent("startup-failed", "the worker did not finish warming its models", null);
+                ScheduleOpenVinoRestart(TimeSpan.Zero);
+            }
+
+            return started;
+        }
+
+        /// <summary>
+        /// Whether a failed start should be retried by the server: only the strict OpenVINO
+        /// worker, and only when nobody asked it to stop.
+        /// </summary>
+        internal bool ShouldRecoverFailedStart(string moduleId, ProcessStatusType? status)
+            => !_hostStopping && RequiresOpenVinoWarmup(moduleId) && status == ProcessStatusType.FailedStart;
+
+        private ProcessStatusType? GetStatusType(string moduleId)
+        {
+            if (!TryGetProcessStatus(moduleId, out ProcessStatus? status) || status is null)
+                return null;
+            lock (status)
+                return status.Status;
+        }
+
+        /// <summary>
+        /// Raised for each OpenVINO exit, startup failure and restart: kind ("exited",
+        /// "startup-failed", "restarted"), detail, exit code and how long the worker ran.
+        /// </summary>
+        public event Action<string, string, int?, TimeSpan?>? OpenVinoEventRecorded;
+
+        /// <summary>The OpenVINO worker's recent exits and restarts, newest last.</summary>
+        public IReadOnlyList<OpenVinoRestartEvent> OpenVinoRestartHistory()
+        {
+            lock (_restartHistoryLock)
+                return _restartHistory.ToArray();
+        }
+
+        private void RecordRestartEvent(string kind, string detail, TimeSpan? ranFor, int? exitCode = null)
+        {
+            lock (_restartHistoryLock)
+            {
+                _restartHistory.Enqueue(new OpenVinoRestartEvent(DateTime.UtcNow, kind, detail,
+                                                                 ranFor is TimeSpan r ? Math.Round(r.TotalSeconds, 1) : null));
+                while (_restartHistory.Count > RestartHistoryLength)
+                    _restartHistory.Dequeue();
+            }
+
+            try
+            {
+                OpenVinoEventRecorded?.Invoke(kind, detail, exitCode, ranFor);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unable to record a stability event");
+            }
+        }
+
+        private async Task<bool> StartProcessCore(ModuleConfig module, string? installSummary)
+        {
             if (module is null || string.IsNullOrWhiteSpace(module.ModuleId))
                 return false;
 
@@ -573,6 +681,19 @@ namespace CodeProject.AI.Server.Modules
             try
             {
                 ProcessStartInfo procStartInfo = CreateProcessStartInfo(module);
+                foreach (var setting in WorkerGuard.WorkerGcOverrides(Environment.GetEnvironmentVariables()))
+                {
+                    procStartInfo.Environment[setting.Key] = setting.Value;
+                    _logger.LogInformation("Starting {ModuleId} with {Name}={Value}", module.ModuleId, setting.Key, setting.Value);
+                }
+                var warmup = RequiresOpenVinoWarmup(module.ModuleId)
+                    ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+                    : null;
+                if (warmup is not null)
+                {
+                    procStartInfo.Environment[Constants.OpenVinoWarmupVariable] = "true";
+                    _openVinoModule = module;
+                }
 
                 _logger.LogDebug("");
                 _logger.LogDebug($"Attempting to start {module.ModuleId} with {procStartInfo.FileName} {procStartInfo.Arguments}");
@@ -583,6 +704,15 @@ namespace CodeProject.AI.Server.Modules
                     EnableRaisingEvents = true
                 };
                 process.OutputDataReceived += SendOutputToLog;
+                if (warmup is not null)
+                {
+                    process.OutputDataReceived += (_, data) =>
+                    {
+                        if (data.Data == Constants.OpenVinoWarmupComplete)
+                            warmup.TrySetResult(true);
+                    };
+                    process.Exited += (_, _) => warmup.TrySetResult(false);
+                }
                 process.ErrorDataReceived  += SendErrorToLog;
                 // Capture the known module ID rather than re-reading settings
                 // from disk when the process exits (they may have been removed).
@@ -630,8 +760,20 @@ namespace CodeProject.AI.Server.Modules
 
                     // Trying to reduce startup CPU and instantaneous memory use for low resource
                     // environments such as Docker or RPi
-                    await Task.Delay(TimeSpan.FromSeconds(postStartPauseSecs));
-                    if (!TryConfirmWorkerStarted(module.ModuleId, process, processStatus))
+                    if (warmup is null)
+                        await Task.Delay(TimeSpan.FromSeconds(postStartPauseSecs));
+                    else if (!await warmup.Task.WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false))
+                        throw new InvalidOperationException("The OpenVINO worker exited before warmup completed.");
+
+                    bool started;
+                    lock (processStatus)
+                    {
+                        started = TryConfirmWorkerStarted(module.ModuleId, process, processStatus);
+                        if (started && warmup is not null)
+                            _warmedOpenVinoProcess = process;
+                    }
+
+                    if (!started)
                     {
                         _logger.LogWarning("Module {ModuleId} exited or stopped during startup", module.ModuleId);
                         process = null;
@@ -644,7 +786,11 @@ namespace CodeProject.AI.Server.Modules
             }
             catch (Exception ex)
             {
-                processStatus.Status = ProcessStatusType.FailedStart;
+                lock (processStatus)
+                {
+                    if (processStatus.Status != ProcessStatusType.Stopping)
+                        processStatus.Status = ProcessStatusType.FailedStart;
+                }
                 if (process is not null)
                 {
                     bool registeredProcessStarted;
@@ -971,14 +1117,119 @@ namespace CodeProject.AI.Server.Modules
                 return;
             }
 
+            bool restart = false;
+            TimeSpan? ranFor = null;
             lock (processStatus)
             {
                 if (_runningProcesses.TryRemove(new KeyValuePair<string, Process>(moduleId, process)))
                 {
+                    if (ReferenceEquals(_warmedOpenVinoProcess, process))
+                        _warmedOpenVinoProcess = null;
+
+                    // A worker that stops while it is serving requests, rather than because it
+                    // was asked to stop, has crashed or been killed.
+                    restart = ShouldRestartAfterExit(moduleId, processStatus.Status);
+                    if (processStatus.Started is DateTime started)
+                        ranFor = DateTime.UtcNow - started;
+
                     processStatus.Status = processStatus.Status == ProcessStatusType.Starting ||
                                            processStatus.Status == ProcessStatusType.FailedStart
                         ? ProcessStatusType.FailedStart : ProcessStatusType.Stopped;
-                    _logger.LogInformation($"** Module {moduleId} has shutdown");
+                    _logger.LogInformation($"** Module {moduleId} has shutdown ({WorkerGuard.DescribeExitCode(TryGetExitCode(process))})");
+                    // Only unexpected exits count; a requested stop or a warmup failure (recorded
+                    // as startup-failed) is not a crash.
+                    if (RequiresOpenVinoWarmup(moduleId) && restart)
+                        RecordRestartEvent("exited", WorkerGuard.DescribeExitCode(TryGetExitCode(process)), ranFor,
+                                           TryGetExitCode(process));
+                }
+            }
+
+            if (restart)
+                ScheduleOpenVinoRestart(ranFor);
+        }
+
+        /// <summary>
+        /// Whether a worker that just exited should be started again by the server. Only the
+        /// strict OpenVINO worker is restarted, and only when it exits while it was running.
+        /// </summary>
+        internal bool ShouldRestartAfterExit(string moduleId, ProcessStatusType statusAtExit)
+            => RequiresOpenVinoWarmup(moduleId) && statusAtExit == ProcessStatusType.Started;
+
+        private static int? TryGetExitCode(Process process)
+        {
+            try { return process.ExitCode; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        /// <summary>
+        /// Starts the OpenVINO worker again after it stopped unexpectedly or failed to start,
+        /// waiting a little longer after each failed attempt. A worker that had been running for a
+        /// while starts over from the shortest wait. Only one restart routine runs at a time; a
+        /// worker that exits while one is finishing is not lost (see <see cref="RestartGate"/>).
+        /// </summary>
+        private void ScheduleOpenVinoRestart(TimeSpan? ranFor)
+        {
+            ModuleConfig? module = _openVinoModule;
+            string moduleId = module?.ModuleId ?? string.Empty;
+            if (module is null || moduleId.Length == 0 || !_openVinoRestartGate.TryBegin())
+                return;
+
+            if (ranFor is null || ranFor >= WorkerGuard.HealthyRunTime)
+                _openVinoRestartAttempt = 0;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await RestartOpenVinoUntilReady(module, moduleId).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // A worker that exited while this routine was finishing asked for another run.
+                    if (_openVinoRestartGate.End())
+                        ScheduleOpenVinoRestart(TimeSpan.Zero);
+                }
+            });
+        }
+
+        private async Task RestartOpenVinoUntilReady(ModuleConfig module, string moduleId)
+        {
+            while (true)
+            {
+                TimeSpan delay = WorkerGuard.RestartDelay(_openVinoRestartAttempt++);
+                _logger.LogWarning("Restarting {ModuleId} in {Seconds} s", moduleId, delay.TotalSeconds);
+                await Task.Delay(delay).ConfigureAwait(false);
+
+                if (_hostStopping ||
+                    !TryGetProcessStatus(moduleId, out ProcessStatus? status) || status is null ||
+                    status.Status == ProcessStatusType.Stopping ||
+                    module.LaunchSettings?.AutoStart == false)
+                {
+                    _logger.LogInformation("Not restarting {ModuleId}: it was stopped", moduleId);
+                    return;
+                }
+
+                if (IsOpenVinoReady())
+                    return; // Started some other way in the meantime.
+
+                try
+                {
+                    // A worker that timed out during warmup is kept registered; clear it first.
+                    if (_runningProcesses.ContainsKey(moduleId) &&
+                        !await KillProcess(module).ConfigureAwait(false))
+                        continue;
+
+                    if (await StartProcessCore(module, null).ConfigureAwait(false) && IsOpenVinoReady())
+                    {
+                        RecordRestartEvent("restarted", "the GPU models are warm again", null);
+                        _logger.LogInformation("Restarted {ModuleId}; the GPU models are warm again", moduleId);
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // One failed attempt must not end recovery; the next attempt waits longer.
+                    _logger.LogError(ex, "Restart attempt for {ModuleId} failed", moduleId);
                 }
             }
         }

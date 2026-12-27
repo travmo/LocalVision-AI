@@ -48,6 +48,80 @@ namespace QueueServiceTests
             }
         }
 
+        [Theory]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Started,  true)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Stopping, false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Starting, false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart, false)]
+        [InlineData(true,  "SomeOtherModule",          ProcessStatusType.Started,  false)]
+        [InlineData(false, "ObjectDetectionYOLOv5Net", ProcessStatusType.Started,  false)]
+        public void OnlyARunningOpenVinoWorkerIsRestartedAfterItExits(bool openVino, string moduleId,
+                                                                      ProcessStatusType statusAtExit,
+                                                                      bool expected)
+        {
+            var service = new ModuleProcessServices(Options.Create(new VersionConfig()),
+                Options.Create(new ServerOptions { RequireOpenVinoWarmup = openVino }), null!,
+                NullLogger<ModuleProcessServices>.Instance, null!, null!, null!);
+            var method = typeof(ModuleProcessServices).GetMethod("ShouldRestartAfterExit",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.Equal(expected, (bool)method.Invoke(service, new object[] { moduleId, statusAtExit })!);
+        }
+
+        private static ModuleProcessServices OpenVinoService(bool openVino = true)
+            => new(Options.Create(new VersionConfig()),
+                   Options.Create(new ServerOptions { RequireOpenVinoWarmup = openVino }), null!,
+                   NullLogger<ModuleProcessServices>.Instance, null!, null!, null!);
+
+        private static bool ShouldRecover(ModuleProcessServices service, string moduleId, ProcessStatusType? status)
+            => (bool)typeof(ModuleProcessServices)
+                .GetMethod("ShouldRecoverFailedStart", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(service, new object?[] { moduleId, status })!;
+
+        [Theory]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart, true)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Stopping,    false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Stopped,     false)]
+        [InlineData(true,  "ObjectDetectionYOLOv5Net", ProcessStatusType.Started,     false)]
+        [InlineData(true,  "SomeOtherModule",          ProcessStatusType.FailedStart, false)]
+        [InlineData(false, "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart, false)]
+        public void OnlyAFailedOpenVinoStartIsRetried(bool openVino, string moduleId,
+                                                      ProcessStatusType status, bool expected)
+            => Assert.Equal(expected, ShouldRecover(OpenVinoService(openVino), moduleId, status));
+
+        [Fact]
+        public void UnknownStatusIsNotRetried()
+            => Assert.False(ShouldRecover(OpenVinoService(), "ObjectDetectionYOLOv5Net", null));
+
+        [Fact]
+        public async Task HostShutdownStopsStartupRecovery()
+        {
+            var service = OpenVinoService();
+            Assert.True(ShouldRecover(service, "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart));
+
+            var module = new ModuleConfig { ModuleId = "test-" + Guid.NewGuid().ToString("N") };
+            Assert.True(await service.KillProcess(module, hostShutdown: true, CancellationToken.None));
+
+            Assert.False(ShouldRecover(service, "ObjectDetectionYOLOv5Net", ProcessStatusType.FailedStart));
+        }
+
+        [Fact]
+        public void RestartHistoryKeepsTheLatestTwenty()
+        {
+            var service = OpenVinoService();
+            Assert.Empty(service.OpenVinoRestartHistory());
+
+            MethodInfo record = typeof(ModuleProcessServices)
+                .GetMethod("RecordRestartEvent", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            for (int i = 0; i < 25; i++)
+                record.Invoke(service, new object?[] { "exited", $"exit {i}", TimeSpan.FromSeconds(i), 137 });
+
+            var history = service.OpenVinoRestartHistory();
+            Assert.Equal(20, history.Count);
+            Assert.Equal("exit 5", history[0].Detail);
+            Assert.Equal("exit 24", history[^1].Detail);
+            Assert.Equal(24, history[^1].RanForSeconds);
+        }
+
         [Fact]
         public async Task StopOfUnregisteredModuleIsIdempotent()
         {
